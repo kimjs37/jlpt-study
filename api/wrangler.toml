@@ -8,4 +8,4 @@ PAGE_ORIGIN = "https://kimjs37.github.io"
 [[d1_databases]]
 binding = "DB"
 database_name = "jlpt-study-progress"
-database_id = "6ecabad8-4fbf-4309-8161-5270af530acd"
+database_id = "d8747db7-4156-4c48-992e-0f1977383acd"
