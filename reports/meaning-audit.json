@@ -1,0 +1,30 @@
+{
+  "definition": "All stored candidates, including fifth choices that may appear in a randomized four-choice question. ko is Korean explanation coverage, not independent linguistic validation.",
+  "totals": {
+    "vocab": {
+      "questions": 5000,
+      "choices": 20025,
+      "ko": 20025,
+      "partial": 0,
+      "original": 0,
+      "missing": 0
+    },
+    "grammar": {
+      "questions": 2500,
+      "choices": 10014,
+      "ko": 10014,
+      "partial": 0,
+      "original": 0,
+      "missing": 0
+    },
+    "reading": {
+      "questions": 2500,
+      "choices": 10007,
+      "ko": 10007,
+      "partial": 0,
+      "original": 0,
+      "missing": 0
+    }
+  },
+  "unresolvedGroups": 0
+}

@@ -2,37 +2,205 @@ name: Deploy JLPT PASS
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: [Validate dev Pages]
+    branches: [dev]
+    types: [completed]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: jlpt-production-deployment
+  cancel-in-progress: false
+
+env:
+  PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
+  JLPT_PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+  JLPT_PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
 
 jobs:
-  deploy:
+  build:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - id: revision
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate production and build
+        env:
+          VITE_JLPT_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          RELEASE_SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import { httpsOrigin } from './scripts/verify-deploy.mjs';
+          const owner = process.env.GITHUB_REPOSITORY_OWNER.toLowerCase();
+          if (httpsOrigin(process.env.PAGE_ORIGIN, 'PAGE_ORIGIN') !== `https://${owner}.github.io`) {
+            throw new Error('PAGE_ORIGIN must match the repository owner GitHub Pages origin.');
+          }
+          httpsOrigin(process.env.VITE_JLPT_API_URL, 'JLPT_PRODUCTION_API_URL');
+          JS
+          npm ci
+          npm ci --prefix api
+          npm test
+          npm run audit:meanings:strict
+          npm run build
+          npm --prefix api run build
+          test -s dist/question-bank-notice.txt
+          (cd dist && find assets -type f | LC_ALL=C sort > release-assets.txt)
+          printf '%s\n' "$RELEASE_SHA" > dist/release.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-site
+          path: dist
+          if-no-files-found: error
+
+  preview:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.preview.outputs.sha }}
+      requires_api: ${{ steps.preview.outputs.requires_api }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          path: production
+          persist-credentials: false
+      - id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api --include "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" 2>/dev/null | head -n 1 || true)
+          case "$status" in
+            *" 200 "*) printf 'exists=true\n' >> "$GITHUB_OUTPUT" ;;
+            *" 404 "*) printf 'exists=false\n' >> "$GITHUB_OUTPUT" ;;
+            *) printf 'Could not check the dev branch (%s).\n' "$status" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@v6
+        if: steps.branch.outputs.exists == 'true'
+        with:
+          ref: refs/heads/dev
+          path: preview
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.branch.outputs.exists == 'true'
+        with:
+          node-version: '24'
+      - name: Assemble dev Pages
+        if: steps.branch.outputs.exists == 'true'
+        id: preview
+        run: |
+          sha=$(git -C preview rev-parse HEAD)
+          mkdir -p preview-site
+          if [ -f preview/package-lock.json ]; then
+            node --input-type=module <<'JS'
+            import { httpsOrigin, verifyApi } from './production/scripts/verify-deploy.mjs';
+            const preview = httpsOrigin(process.env.JLPT_PREVIEW_API_URL, 'JLPT_PREVIEW_API_URL');
+            const production = httpsOrigin(process.env.JLPT_PRODUCTION_API_URL, 'JLPT_PRODUCTION_API_URL');
+            if (preview === production) throw new Error('Dev requires a separate Worker.');
+            await verifyApi(preview, httpsOrigin(process.env.PAGE_ORIGIN, 'PAGE_ORIGIN'));
+          JS
+            (cd preview && npm ci && VITE_JLPT_API_URL="$JLPT_PREVIEW_API_URL" npm run build)
+            test -s preview/dist/question-bank-notice.txt
+            (cd preview/dist && find assets -type f | LC_ALL=C sort > release-assets.txt)
+            cp -R preview/dist/. preview-site/
+            printf 'requires_api=true\n' >> "$GITHUB_OUTPUT"
+          else
+            cp preview/index.html preview-site/
+            for asset in bank-data.js question-bank-notice.txt; do
+              if [ -f "preview/$asset" ]; then cp "preview/$asset" preview-site/; fi
+            done
+          fi
+          printf '%s\n' "$sha" > preview-site/release.txt
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.branch.outputs.exists == 'true'
+        with:
+          name: preview-site
+          path: preview-site
+          if-no-files-found: error
+
+  worker:
+    needs: [build, preview]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix api
+      - name: Verify D1, migrate, deploy Worker and verify API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          JLPT_VERIFY_PREVIEW: ${{ needs.preview.outputs.requires_api }}
+        run: npm --prefix api run deploy
+
+  pages:
+    needs: [build, preview, worker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@v6
         with:
-          path: .
-
-      - name: Deploy to GitHub Pages
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-site
+          path: _site
+      - uses: actions/download-artifact@v4
+        if: needs.preview.outputs.sha != ''
+        with:
+          name: preview-site
+          path: _site/dev
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
         id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Verify published Pages and API
+        env:
+          MAIN_SHA: ${{ needs.build.outputs.sha }}
+          DEV_SHA: ${{ needs.preview.outputs.sha }}
+          DEV_REQUIRES_API: ${{ needs.preview.outputs.requires_api }}
+        run: |
+          node scripts/verify-deploy.mjs api "$JLPT_PRODUCTION_API_URL" "$PAGE_ORIGIN"
+          args=(pages "$PAGE_ORIGIN" "$MAIN_SHA")
+          if [ -n "$DEV_SHA" ]; then
+            args+=("$DEV_SHA")
+            if [ "$DEV_REQUIRES_API" = true ]; then args+=(--vite-preview); fi
+          fi
+          node scripts/verify-deploy.mjs "${args[@]}"

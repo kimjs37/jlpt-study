@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS auth_limits (
+  key TEXT PRIMARY KEY NOT NULL,
+  bucket INTEGER NOT NULL,
+  attempts INTEGER NOT NULL
+);
