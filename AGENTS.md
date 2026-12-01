@@ -56,7 +56,9 @@
 
 ## 자동 배포 절차
 
-- 운영 배포는 기존 `kimjs37/jlpt-study`의 `main` 푸시 또는 GitHub Actions의 `Deploy JLPT PASS` 수동 실행으로 시작한다. `dev` 푸시는 `Validate dev Pages`를 거쳐 같은 워크플로에서 두 경로를 게시한다. ZIP 작업본은 먼저 기존 저장소를 복제하고 변경을 비교해 반영한다.
+- 개발 중에는 사용자와 요구사항 및 변경 범위를 확인한다. 사용자가 배포를 요청하면 합의한 변경을 검토·커밋하고 작업 브랜치를 푸시한다. `main` 대상 PR을 만들거나 갱신하고 `npm run release -- <PR 번호>`를 실행해 필수 검사, 병합, 운영 배포와 검증까지 이어서 진행한다.
+- 정상 단계에는 별도 사용자 확인을 받지 않는다. 복구 가능한 실패는 수정 후 검사를 다시 실행한다. 권한, 사람의 판단이 필요한 충돌, 승인 범위를 벗어난 운영 데이터 변경이 필요한 경우에만 사용자에게 확인한다. 합의된 변경 외의 작업과 비밀값은 커밋에서 제외한다.
+- `main`은 GitHub의 필수 `Release checks`를 통과한 PR로 병합한다. 운영 배포는 병합으로 생긴 `main` 푸시 또는 GitHub Actions의 `Deploy JLPT PASS` 수동 실행으로 시작한다. `dev` 푸시는 `Validate dev Pages`를 거쳐 같은 워크플로에서 두 경로를 게시한다. ZIP 작업본은 먼저 기존 저장소를 복제하고 변경을 비교해 반영한다.
 - 자동 배포의 순서는 의존성 설치·테스트·한국어 해설 엄격 감사·프런트엔드 및 API 빌드 → D1 대상·스키마·복구 북마크 확인 → 미적용 마이그레이션 → Worker 배포·바인딩·API 확인 → Pages 게시 → 운영 URL과 게시 SHA 확인이다. 실패 시 이후 단계는 중단한다.
 - 운영 환경의 Cloudflare 토큰은 GitHub Environment Secret으로 공급한다. 계정·D1·Worker 이름·URL·Pages Origin은 GitHub Actions Variables에서 읽는다. Vite 기반 개발 화면은 개발 Worker와 별도 D1을 사용하며, 레거시 정적 `dev`의 게시 방식도 지원한다.
 - 워크플로·배포 설정 변경 후에는 로컬 빌드, 배포 스크립트의 `--dry-run`, main/dev 이벤트와 조건을 확인한다. 실제 배포 후에는 커밋 SHA, Actions 실행 링크, Worker·Pages 주소, D1 보존 근거와 운영 통합 확인 결과를 기록한다. 최초 설정과 장애 복구 절차는 [DEPLOY.md](DEPLOY.md)를 따른다.

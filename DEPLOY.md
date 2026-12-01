@@ -23,7 +23,9 @@
 
 ## 배포 실행과 확인
 
-`main`에 일반 푸시하거나 GitHub **Actions → Deploy JLPT PASS → Run workflow**에서 `main`을 선택한다. `dev` 푸시는 **Validate dev Pages**를 실행한다. 성공하면 `main`의 배포 워크플로가 두 Pages 경로를 함께 게시한다. 배포는 한 번에 한 실행으로 진행하며 운영 빌드에 사용한 커밋을 Worker와 Pages 작업에도 사용한다. [GitHub Actions 워크플로 트리거](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 `main` 대상 PR을 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호>`를 실행하면 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 운영 배포 완료까지 확인한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
+
+운영 배포는 PR 병합 후 `main`에 반영되면 자동으로 시작한다. 같은 버전을 재배포할 때는 GitHub **Actions → Deploy JLPT PASS → Run workflow**에서 `main`을 선택한다. `dev` 푸시는 **Validate dev Pages**를 실행한다. 성공하면 운영 배포 워크플로가 두 Pages 경로를 함께 게시한다. 배포는 한 번에 한 실행으로 진행하며 운영 빌드에 사용한 커밋을 Worker와 Pages 작업에도 사용한다. [GitHub Actions 워크플로 트리거](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
 1. 잠금 파일로 의존성을 설치하고 단위 테스트, 전체 한국어 해설 엄격 감사, React·NestJS 빌드를 실행한다.
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
@@ -41,10 +43,7 @@
 ```sh
 npm ci
 npm --prefix api ci
-npm test
-npm run audit:meanings:strict
-npm run build
-npm --prefix api run build
+npm run verify:release
 ```
 
 `.env.example`을 참고해 `.env.local`에 형식에 맞는 로컬 검증값을 넣는다. 번들링 및 임시 D1 검증에는 형식이 유효한 임의의 계정 ID와 D1 UUID를 사용할 수 있다. 아래 명령은 원격 접속과 토큰 없이 같은 배포 스크립트를 검증한다.

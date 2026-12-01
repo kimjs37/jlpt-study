@@ -56,10 +56,7 @@ jobs:
           JS
           npm ci
           npm ci --prefix api
-          npm test
-          npm run audit:meanings:strict
-          npm run build
-          npm --prefix api run build
+          npm run verify:release
           test -s dist/question-bank-notice.txt
           (cd dist && find assets -type f | LC_ALL=C sort > release-assets.txt)
           printf '%s\n' "$RELEASE_SHA" > dist/release.txt
