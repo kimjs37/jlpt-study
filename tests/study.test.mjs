@@ -3,7 +3,33 @@ import assert from 'node:assert/strict';
 import { bank, loadQuestionBank, questionsById } from '../frontend/study/bank.js';
 import { batchInfo, changePosition, restoreProfile, submitAnswer, reviewPool } from '../frontend/study/model.js';
 import { choiceMeaning, choiceMeaningInfo } from '../frontend/study/meanings.js';
+import { questionPrompt } from '../frontend/study/question-prompt.js';
 await loadQuestionBank();
+
+test('introductory study and review use Korean instructions and preserve Japanese reading questions', () => {
+  for (const level of ['N5', 'N4', 'N3']) {
+    for (const part of ['vocab', 'grammar', 'reading']) {
+      for (const question of bank[part][level]) {
+        for (const view of [part, 'wrong']) {
+          const prompt = questionPrompt(question, view);
+          assert.equal(prompt.language, 'ko', question.id);
+          assert.match(prompt.text, /[가-힣]/, question.id);
+          assert.equal(prompt.japaneseQuestion, part === 'reading' ? question.q : undefined, question.id);
+        }
+        assert.equal(questionPrompt(question, 'exam').language, 'ja', question.id);
+      }
+    }
+  }
+  for (const level of ['N1', 'N2']) {
+    const question = bank.grammar[level][0];
+    assert.equal(questionPrompt(question, 'grammar').language, 'ja');
+  }
+  const reading = bank.vocab.N5.find(question => question.readingTest);
+  const spelling = bank.vocab.N5.find(question => question.orthographyTest);
+  assert.match(questionPrompt(reading, 'vocab').text, /올바른 읽기/);
+  assert.ok(!questionPrompt(reading, 'vocab').text.includes(reading.r));
+  assert.match(questionPrompt(spelling, 'vocab').text, /한자 표기/);
+});
 const answer = (p, wrong = false) => {
   const q = questionsById.get(p.questionId);
   assert.ok(q);
