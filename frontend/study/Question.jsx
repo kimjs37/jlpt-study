@@ -34,13 +34,18 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
     question.type === "reading" ? "readingtext" : "grammarline";
   const testsTarget = question.readingTest || question.orthographyTest || question.kind === "문맥 어휘";
   const showReading = vocabulary && question.r && introductory.includes(level) && (!testsTarget || checked);
+  const prompt = questionPrompt(question, view);
   const finalInBatch = batchInfo(profile).batch?.done === 100;
   const finalInExam = view === "exam" && exam.position === exam.questions.length - 1;
 
   return <>
     <div className={headingClass} lang="ja"><Japanese text={heading} level={level} /></div>
     {showReading && <div className="reading">{question.r}</div>}
-    <div className="question" lang="ja"><Japanese text={questionPrompt(question)} level={level} /></div>
+    <div className="question">
+      {prompt.language === "ko" ? <div lang="ko">{prompt.text}</div>
+        : <div lang="ja"><Japanese text={prompt.text} level={level} /></div>}
+      {prompt.japaneseQuestion && <div lang="ja"><Japanese text={prompt.japaneseQuestion} level={level} /></div>}
+    </div>
     <Form busy={busy} onSubmit={() => onAnswer(question)}>
       <div className="choices">{order.map((index, position) => {
         const status = checked && index === question.c ? "correct" :
