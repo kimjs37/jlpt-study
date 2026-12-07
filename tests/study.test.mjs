@@ -1,10 +1,99 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bank, loadQuestionBank, questionsById } from '../frontend/study/bank.js';
-import { batchInfo, changePosition, restoreProfile, submitAnswer, reviewPool } from '../frontend/study/model.js';
-import { choiceMeaning, choiceMeaningInfo } from '../frontend/study/meanings.js';
-import { questionPrompt } from '../frontend/study/question-prompt.js';
+import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/bank.js';
+import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
+import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
+import { questionPrompt } from '../FE/domain/study/question-prompt.js';
+import { isSaveProgress } from '../BE/src/modules/progress/progress.dto.ts';
 await loadQuestionBank();
+
+test('account level changes preserve separate quiz progress when persisted as a position change', () => {
+  const n5 = changePosition(restoreProfile(null), "vocab", "N5");
+  const question = questionsById.get(n5.questionId);
+  const answered = submitAnswer({ ...n5, selected: question.c }, question);
+  const changed = changePosition(answered, answered.view, "N1");
+  assert.equal(changed.level, "N1");
+  assert.equal(changed.solved, 1);
+  assert.deepEqual(changed.batches["N5:vocab"], answered.batches["N5:vocab"]);
+  assert.ok(isSaveProgress({ state: changed, revision: 1, activity: "position" }));
+
+  const restored = restoreProfile(JSON.parse(JSON.stringify(changed)));
+  assert.equal(restored.level, "N1");
+  const resumed = changePosition(restored, restored.view, "N5");
+  assert.equal(questionsById.get(resumed.questionId).index, answered.batches["N5:vocab"].sequence[1]);
+  assert.equal(resumed.batches["N1:vocab"].done, 0);
+});
+
+test('progress rejects malformed bitsets and restores valid groups from older stored records', () => {
+  const profile = restoreProfile(null);
+  assert.ok(isSaveProgress({ revision: 1, state: profile }));
+  const malformed = {
+    ...profile, solved: 7, correct: 5,
+    mistakes: { "N2:vocab": "not base64!", "N2:grammar": "AQ==" },
+    rounds: { "N2:reading": {}, "N2:grammar": "AQ==" },
+  };
+  assert.equal(isSaveProgress({ revision: 1, state: malformed }), false);
+  const restored = restoreProfile(malformed);
+  assert.deepEqual(restored.mistakes, { "N2:grammar": "AQ==" });
+  assert.deepEqual(restored.rounds, { "N2:grammar": "AQ==" });
+  assert.equal(restored.solved, 7);
+  assert.equal(studyOverview(restored).find(row => row.level === "N2").mistakes, 1);
+  assert.ok(isSaveProgress({ revision: 1, state: restored }));
+
+  const { rounds, mistakes, ...older } = profile;
+  const legacy = { ...older, wrong: ["N2:grammar:0"], solvedIds: ["N2:grammar:0"] };
+  assert.ok(isSaveProgress({ revision: 1, state: legacy }));
+  assert.deepEqual(restoreProfile(legacy).mistakes, { "N2:grammar": "AQ==" });
+});
+
+test('kanji-reading choices share the full visible hiragana ending', () => {
+  let matching = 0;
+  for (const questions of Object.values(bank.vocab)) {
+    for (const question of questions) {
+      const word = plain(question.w);
+      const ending = word.match(/[\p{Script=Hiragana}]+$/u)?.[0];
+      if (!question.readingTest || !ending || !/\p{Script=Han}/u.test(word)) continue;
+      assert.ok(question.a.length >= 4, question.id);
+      assert.equal(new Set(question.a).size, question.a.length, question.id);
+      assert.ok(question.a.every(choice => choice.endsWith(ending)), question.id);
+      assert.equal(question.a[question.c], question.r, question.id);
+      matching++;
+    }
+  }
+  assert.equal(matching, 911);
+});
+
+test('saved graded reading keeps its original choices and a retry uses the new choices', () => {
+  const question = questionsById.get('N5:vocab:474');
+  const selected = question.legacyReadingChoices.findIndex((choice, index) => choice !== question.a[index]);
+  const profile = changePosition(restoreProfile(null), 'vocab', 'N5');
+  const batch = batchInfo(profile).batch;
+  const sequence = [question.index, ...batch.sequence.filter(index => index !== question.index)];
+  const saved = { ...profile, questionId: question.id, idx: question.index, order: [2, 0, 3, 1],
+    selected, checked: true, solved: 1, today: 1,
+    readingChoicesVersion: undefined, batches: { 'N5:vocab': { ...batch, sequence, done: 1 } } };
+  const restored = restoreProfile(JSON.parse(JSON.stringify(saved)));
+  const historical = questionForProfile(question, restored);
+  assert.deepEqual(restored.order, saved.order);
+  assert.equal(restored.selected, selected);
+  assert.equal(historical.a[selected], question.legacyReadingChoices[selected]);
+  assert.match(choiceMeaning(historical, selected), /올바른 읽기가 아님/);
+  assert.equal(batchInfo(restored).batch.done, 1);
+
+  const retry = changePosition(restored, 'vocab', 'N5', 'retry');
+  assert.equal(questionForProfile(question, retry), question);
+  assert.ok(retry.order.every(index => question.a[index].endsWith('い')));
+  const graded = submitAnswer({ ...retry, selected }, question);
+  const reloaded = restoreProfile(JSON.parse(JSON.stringify(graded)));
+  assert.equal(questionForProfile(question, reloaded), question);
+  assert.equal(batchInfo(reloaded).batch.done, 1);
+  assert.equal(reloaded.correct, 0);
+  assert.match(choiceMeaning(question, selected), /올바른 읽기가 아님/);
+
+  const pending = restoreProfile({ ...saved, checked: false });
+  assert.equal(pending.selected, -1);
+  assert.equal(questionForProfile(question, pending), question);
+});
 
 test('introductory study and review use Korean instructions and preserve Japanese reading questions', () => {
   for (const level of ['N5', 'N4', 'N3']) {
@@ -121,7 +210,7 @@ test('every stored candidate has a Korean explanation', () => {
       candidates++;
     }
   }
-  assert.equal(candidates, 40046);
+  assert.equal(candidates, 40045);
 });
 
 test('contextual vocabulary glosses use the sense in the original sentence', () => {
@@ -129,4 +218,81 @@ test('contextual vocabulary glosses use the sense in the original sentence', () 
   const dawn = questionsById.get('N3:vocab:948');
   assert.match(choiceMeaning(opening, opening.c), /정식 개장/);
   assert.match(choiceMeaning(dawn, dawn.c), /동이 트려 한다/);
+});
+
+test('restoring the sentence composition question handles a retired fifth choice', () => {
+  const profile = restoreProfile({
+    view: 'wrong', level: 'N2', questionId: 'N2:grammar:5',
+    checked: true, selected: 4, order: [4, 0, 1, 3],
+  });
+  const question = questionsById.get(profile.questionId);
+  assert.match(questionPrompt(question, 'wrong').text, /★/);
+  assert.deepEqual([...profile.order].sort(), [0, 1, 2, 3]);
+  assert.equal(profile.selected, -1);
+  assert.equal(profile.checked, true);
+  assert.equal(question.a[question.c], 'ように');
+});
+
+test('reset clears account progress and restores the first question in the active level and category', () => {
+  const first = changePosition(restoreProfile(null), 'grammar', 'N4');
+  const question = questionsById.get(first.questionId);
+  const solved = submitAnswer({ ...first, selected: first.order.find(choice => choice !== question.c) }, question);
+  assert.equal(solved.solved, 1);
+  assert.ok(Object.keys(solved.mistakes).length);
+
+  const reset = resetStudyProgress(solved);
+  assert.equal(reset.level, 'N4');
+  assert.equal(reset.view, 'grammar');
+  assert.equal(reset.solved, 0);
+  assert.equal(reset.today, 0);
+  assert.equal(reset.correct, 0);
+  assert.equal(reset.streak, 0);
+  assert.deepEqual(reset.rounds, {});
+  assert.deepEqual(reset.mistakes, {});
+  assert.deepEqual(Object.keys(reset.batches), ['N4:grammar']);
+  const { batch } = batchInfo(reset);
+  assert.equal(batch.done, 0);
+  assert.equal(batch.set, 0);
+  assert.equal(reset.idx, batch.sequence[0]);
+  assert.equal(restoreProfile(JSON.parse(JSON.stringify(reset))).questionId, reset.questionId);
+  assert.equal(resetStudyProgress({ ...solved, view: 'wrong' }).view, 'vocab');
+});
+
+test('overview keeps regular progress and active mistakes separate by level and category', () => {
+  let profile = answer(changePosition(restoreProfile(null), 'grammar', 'N4'), true);
+  profile = answer(changePosition(profile, 'vocab', 'N2'), true);
+  profile = answer(changePosition(profile, 'exam', 'N1'));
+  const [n4, n2, n1] = ['N4', 'N2', 'N1'].map(level => studyOverview(profile).find(row => row.level === level));
+  assert.deepEqual([n4.completed, n4.total, n4.mistakes], [1, 2000, 1]);
+  assert.deepEqual(n4.categories.map(item => [item.part, item.completed, item.mistakes]), [
+    ['vocab', 0, 0], ['grammar', 1, 1], ['reading', 0, 0],
+  ]);
+  assert.deepEqual([n2.completed, n2.mistakes], [1, 1]);
+  assert.deepEqual([n1.completed, n1.mistakes], [0, 0]);
+  const reviewed = answer(changePosition(profile, 'wrong', 'N4'));
+  const updated = studyOverview(reviewed).find(row => row.level === 'N4');
+  assert.deepEqual([updated.completed, updated.mistakes], [1, 0]);
+});
+
+test('overview highlights the highest mistake ratios, including ties and empty levels', () => {
+  const profile = restoreProfile({ mistakes: {
+    'N4:vocab': btoa('\x07'),
+    'N4:grammar': btoa('\x03'),
+    'N4:reading': btoa('\x03'),
+    'N5:vocab': btoa('\x01'),
+  } });
+  const weak = level => studyOverview(profile).find(row => row.level === level)
+    .categories.filter(category => category.isWeak).map(category => category.part);
+  assert.deepEqual(weak('N4'), ['grammar', 'reading']);
+  assert.deepEqual(weak('N5'), ['vocab']);
+  assert.deepEqual(weak('N2'), []);
+});
+
+test('legacy import retains dated activity without attributing unknown dates to today', () => {
+  const legacy = { solved: 11, correct: 8, wrong: [], today: 3 };
+  const dated = importLegacy({ ...legacy, day: '2024-02-29' });
+  assert.deepEqual([dated.day, dated.today, dated.solved, dated.correct], ['2024-02-29', 3, 11, 8]);
+  assert.equal(onCurrentDay(dated).today, 0);
+  assert.equal(importLegacy(legacy).today, 0);
+  assert.equal(importLegacy({ ...legacy, day: '2024-02-30' }).today, 0);
 });

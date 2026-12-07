@@ -13,7 +13,7 @@
 | GitHub 대상 (가장 최근 명시) | https://github.com/kimjs37/jlpt-study |
 | 반영 브랜치 | `main` (직접 반영 요청) |
 | 목표 Pages 주소 | https://kimjs37.github.io/jlpt-study/ |
-| FE | React 19 + Vite 7, GitHub Pages |
+| FE | React 19 + Bun 1.3.6, GitHub Pages |
 | BE | NestJS 11 + TypeScript, Cloudflare Workers |
 | DB | Cloudflare D1, 바인딩 `DB` |
 | Worker/D1 기본 이름 | `jlpt-study-progress` |
@@ -49,23 +49,23 @@
 
 | 경로 | 역할 |
 |---|---|
-| `frontend/App.jsx` | 인증 UI, 계정 학습 기록 불러오기/저장, 로딩 및 상태 관리 |
-| `frontend/study/model.js` | 100문제 묶음, Fisher–Yates 셔플, 순열/회차/진도, 오답·통계·복구 |
-| `frontend/study/bank.js`, `bank-data.js` | 문제은행/ID, 등급별 유형, 기존 10,000문제 |
-| `frontend/study/Question.jsx`, `question-prompt.js`, `Study.jsx` | 문제 화면, 후리가나·밑줄·해설·묶음 진행 표시 |
-| `frontend/study/meanings.js`, `meanings-ko.js` | 한국어 뜻 우선 매핑, 어휘·독음·문법·독해 해설, 원문/누락 구분 |
-| `frontend/study/records.js` | API 호출, Bearer 인증, 이전 브라우저 기록 읽기 |
-| `api/src/auth/*` | 가입·로그인·로그아웃, PBKDF2-SHA256 해시(100,000회), 랜덤 salt, 세션 토큰 해시, 7일 만료, 요청 제한 |
-| `api/src/progress/*` | 인증 계정 ID 기반 상태 저장/조회, DTO 검증, revision 충돌(409) |
-| `api/src/worker.ts` | Worker HTTP 브리지 및 Origin 검사/CORS |
-| `api/migrations/0000_study_progress.sql` | 기존 이름 기반 테이블 보존 |
-| `api/migrations/0001_accounts.sql` | users, sessions, account_study_progress, auth_limits |
-| `api/wrangler.toml` | 현재 placeholder D1 ID, PAGE_ORIGIN, DB 바인딩 및 Node 호환 설정 |
+| `FE/App.jsx` | 인증 UI, 계정 학습 기록 불러오기/저장, 로딩 및 상태 관리 |
+| `FE/domain/study/model.js` | 100문제 묶음, Fisher–Yates 셔플, 순열/회차/진도, 오답·통계·복구 |
+| `FE/data/question-bank/bank.js`, `bank-data.js` | 문제은행/ID, 등급별 유형, 기존 10,000문제 |
+| `FE/pages/study/Question.jsx`, `question-prompt.js`, `Study.jsx` | 문제 화면, 후리가나·밑줄·해설·묶음 진행 표시 |
+| `FE/domain/study/meanings.js`, `meanings-ko.js` | 한국어 뜻 우선 매핑, 어휘·독음·문법·독해 해설, 원문/누락 구분 |
+| `FE/api/records.js`, `FE/storage/legacy-record.js` | API 호출, Bearer 인증, 이전 브라우저 기록 읽기 |
+| `BE/src/modules/auth/*` | 가입·로그인·로그아웃, PBKDF2-SHA256 해시(100,000회), 랜덤 salt, 세션 토큰 해시, 7일 만료, 요청 제한 |
+| `BE/src/modules/progress/*` | 인증 계정 ID 기반 상태 저장/조회, DTO 검증, revision 충돌(409) |
+| `BE/src/platform/cloudflare/worker.ts` | Worker HTTP 브리지 및 Origin 검사/CORS |
+| `BE/migrations/0000_study_progress.sql` | 기존 이름 기반 테이블 보존 |
+| `BE/migrations/0001_accounts.sql` | users, sessions, account_study_progress, auth_limits |
+| `BE/wrangler.toml` | 현재 placeholder D1 ID, PAGE_ORIGIN, DB 바인딩 및 Node 호환 설정 |
 | `.github/workflows/pages.yml` | main/dev Pages 자동 배포; Worker 배포·DB 마이그레이션은 미포함 |
 | `tests/study.test.mjs` | 학습·의미 매핑 자동 테스트 7건 |
 | `scripts/audit-meanings.mjs` | 모든 잠재 보기 의미 검사 및 보고서 출력 |
 | `reports/meaning-audit.json`, `meaning-unresolved.csv` | 의미 보완 현황 및 실제 보완 대상 |
-| `frontend/public/question-bank-notice.txt` | 문제은행 출처 및 라이선스 (반드시 유지) |
+| `FE/public/question-bank-notice.txt` | 문제은행 출처 및 라이선스 (반드시 유지) |
 
 API: POST /api/register, /api/login, /api/logout; GET/PUT /api/progress. 인증 토큰은 현재 브라우저 메모리에만 있으므로 새로고침 후 재로그인한다(학습 기록은 서버에 유지). CORS는 정확한 Origin 헤더를 요구하므로 CLI 통합테스트도 허용 Origin을 보내야 한다. 현재 별도 health endpoint 없음.
 
@@ -91,14 +91,14 @@ Node v22.16.0에서 `npm test` 재실행: 7/7 PASS. `npm run audit:meanings:stri
 
 ## 6. Codex 우선 작업 — 소스 보완
 
-- [ ] `npm ci`, `npm --prefix api ci`로 의존성 설치(권장 Node 24), lockfile 호환 검증. 필요 시 원인 분석 후 최소 변경.
+- [ ] `npm ci`, `npm --prefix BE ci`로 의존성 설치(권장 Node 24), lockfile 호환 검증. 필요 시 원인 분석 후 최소 변경.
 - [ ] `npm test`, `npm run audit:meanings`, `npm run audit:meanings:strict`로 기준 재현.
 - [ ] `reports/meaning-unresolved.csv`의 기존 원문/부분/미등록을 실제 원문 및 신뢰할 수 있는 사전/문형 자료와 대조한다. 빈도 높은 표현 우선 처리, 같은 표면형의 다의어·활용형·문맥 구분.
 - [ ] `meanings-ko.js` 및 `meanings.js`에 한국어 데이터/정확한 매핑 보완. 일반적인 '뜻 확인 필요', 사전 링크, 무의미한 한국어 텍스트 등으로 엄격 검사를 통과시키지 않는다. 출처 및 라이선스 명기. 외부 번역 API 런타임 의존성을 추가하지 않는 방향을 기본으로 한다.
 - [ ] 실제 단어가 아닌 독음·불완전 문법 조각, 잘못된/영어 선택지는 문맥 기반 설명 또는 원문 오류 수정. 문제 내용 수정이 필요한 경우 문제 ID와 index를 유지하고 변경 내역을 기록한다. 동일 ID의 정답 변경은 기존 기록 호환성 검토.
 - [ ] 모든 잠재 선택지의 한국어 등록/정합성 검증, 어휘·문법·독해 각 등급 표본 검수, UI 정답 확인 후 실제 표시 순서 매핑 확인.
 - [ ] 엄격 검사 0건 및 테스트 통과(테스트 기준 완화 금지). 소스 문제은행 총량과 ID 안정성 재검증.
-- [ ] `npm run build`, `npm --prefix api run build`, Worker dry-run/로컬 실행. FE/BE 의존성 및 Worker 호환성(런타임, CPU/DB 제한, 인증 KDF, CORS)을 확인.
+- [ ] `npm run build`, `npm --prefix BE run build`, Worker dry-run/로컬 실행. FE/BE 의존성 및 Worker 호환성(런타임, CPU/DB 제한, 인증 KDF, CORS)을 확인.
 - [ ] 로컬 D1으로 가입·로그인·로그아웃, 세션 만료, 잘못된 비밀번호, 중복 가입, rate limit, 사용자 A/B 분리, revision 충돌, 전체 15개 묶음 상태의 요청 크기와 복구를 테스트. 선택 전 새로고침/정답 제출/다시 풀기/분류 이동/100번째와 101번째/전체 회차 종료/오답노트 확인. 테스트 데이터는 로컬 DB 또는 별도 운영 테스트 계정만 사용.
 
 ## 7. 환경변수 및 CI/CD 구축 요구사항 (아직 미구현)
@@ -117,9 +117,9 @@ Node v22.16.0에서 `npm test` 재실행: 7/7 PASS. `npm run audit:meanings:stri
 | PAGE_ORIGIN | Variable, 실제 Pages Origin (경로 제외) |
 | JLPT_PRODUCTION_API_URL | 기존 workflow가 읽는 운영 Worker URL Variable |
 | JLPT_PREVIEW_API_URL | 기존 dev workflow용 선택 Variable, 별도 dev Worker/D1 권장 |
-| VITE_JLPT_API_URL | 실제 FE가 읽는 공개 빌드 환경변수, 비밀값 금지 |
+| PUBLIC_JLPT_API_URL | FE 공개 빌드 환경변수, 비밀값 금지 |
 
-이전 설계에서 VITE_API_BASE_URL을 제안했으나 현재 구현 변수명은 VITE_JLPT_API_URL이다. 기존 명칭 유지 또는 전체 사용처를 일관되게 변경하라. 현재 `.gitignore`는 .env.local/.env.*.local만 제외하므로 `.env`, `.env.*`, `.dev.vars*` 등 실 비밀값 파일 차단 및 `.env.example` 허용을 확인한다. `api/wrangler.toml`의 placeholder를 안전하게 생성/치환하고 실제 계정/DB 검증 실패 시 중단한다.
+`PUBLIC_JLPT_API_URL`을 사용한다. 이전 커밋의 배포와 로컬 설정에는 `VITE_JLPT_API_URL`을 호환값으로 사용한다. `.gitignore`는 비밀값을 담는 `.env`, `.env.*`, `.dev.vars*`를 제외하고 `.env.example`만 공유한다. `BE/wrangler.toml`의 placeholder를 안전하게 생성/치환하고 실제 계정/DB 검증 실패 시 중단한다.
 
 - [ ] `.env.example`, 안전한 로컬 환경 로드, 설정 검증 및 생성 스크립트 작성.
 - [ ] GitHub 원격 저장소 인증 및 Cloudflare 계정 인증 확인. 기존 DB/Worker 존재 여부부터 확인하고 신규 생성은 필요한 경우에만 실행. 리소스 생성과 설정 등록은 반복 실행 시 중복되지 않도록 설계.

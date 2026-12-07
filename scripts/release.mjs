@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [number, ...rest] = process.argv.slice(2);
-if (rest.length || !/^[1-9]\d*$/.test(number ?? '')) {
-  throw new Error('Usage: npm run release -- <pull-request-number>');
+const [number, branch = 'main', ...rest] = process.argv.slice(2);
+if (rest.length || !/^[1-9]\d*$/.test(number ?? '') || !['main', 'dev'].includes(branch)) {
+  throw new Error('Usage: npm run release -- <pull-request-number> [main|dev]');
 }
 
 const repo = 'kimjs37/jlpt-study';
 const gh = process.env.GH_EXECUTABLE || 'gh';
 const checkName = 'Release checks';
-const site = 'https://kimjs37.github.io/jlpt-study/';
+const site = 'https://kimjs37.github.io/jlpt-study/' + (branch === 'dev' ? 'dev/' : '');
 
 function call(args, stdio = 'pipe') {
   const result = spawnSync(gh, args, { encoding: 'utf8', stdio });
@@ -46,11 +46,11 @@ async function waitFor(message, check) {
 }
 
 async function updateBehindBranch(pr) {
-  console.log(`Updating the PR against main: ${pr.url}`);
+  console.log(`Updating the PR against ${branch}: ${pr.url}`);
   run(['api', '--method', 'PUT', `repos/${repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${pr.headRefOid}`]);
   return waitFor(`Timed out updating the PR: ${pr.url}`, () => {
     const updated = pullRequest();
-    if (updated.state !== 'OPEN' || updated.baseRefName !== 'main') throw new Error(`The PR changed: ${pr.url}`);
+    if (updated.state !== 'OPEN' || updated.baseRefName !== branch) throw new Error(`The PR changed: ${pr.url}`);
     if (updated.headRefOid === pr.headRefOid) return false;
     const { parents } = JSON.parse(run(['api', `repos/${repo}/commits/${updated.headRefOid}`]));
     if (parents.length !== 2 || parents[0].sha !== pr.headRefOid) throw new Error(`Unexpected new PR commit: ${pr.url}`);
@@ -59,8 +59,8 @@ async function updateBehindBranch(pr) {
 }
 
 let initial = pullRequest();
-if (initial.baseRefName !== 'main' || initial.isCrossRepository || initial.isDraft) {
-  throw new Error(`Expected a non-draft PR from this repository into main: ${initial.url}`);
+if (initial.baseRefName !== branch || initial.isCrossRepository || initial.isDraft) {
+  throw new Error(`Expected a non-draft PR from this repository into ${branch}: ${initial.url}`);
 }
 if (!['OPEN', 'MERGED'].includes(initial.state)) throw new Error(`PR is closed: ${initial.url}`);
 
@@ -69,7 +69,7 @@ for (let updates = 0; initial.state === 'OPEN'; ) {
   const result = await waitFor(`Timed out waiting for ${checkName}: ${initial.url}/checks`, () => {
     const current = pullRequest();
     if (current.state === 'MERGED') return 'merged';
-    if (current.state !== 'OPEN' || current.headRefOid !== initial.headRefOid || current.baseRefName !== 'main') {
+    if (current.state !== 'OPEN' || current.headRefOid !== initial.headRefOid || current.baseRefName !== branch) {
       throw new Error(`The PR changed while checks were running: ${initial.url}`);
     }
     if (current.mergeStateStatus === 'DIRTY') throw new Error(`Merge conflict: ${initial.url}`);
@@ -80,7 +80,7 @@ for (let updates = 0; initial.state === 'OPEN'; ) {
     return 'ready';
   });
   if (result === 'behind' || (result === 'ready' && pullRequest().mergeStateStatus === 'BEHIND')) {
-    if (++updates > 2) throw new Error(`main keeps changing; rerun for ${initial.url}`);
+    if (++updates > 2) throw new Error(`${branch} keeps changing; rerun for ${initial.url}`);
     initial = await updateBehindBranch(initial);
     continue;
   }
@@ -91,13 +91,13 @@ for (let updates = 0; initial.state === 'OPEN'; ) {
 }
 
 const merged = pullRequest();
-if (merged.state !== 'MERGED' || merged.baseRefName !== 'main' || merged.headRefOid !== initial.headRefOid || !merged.mergeCommit?.oid) {
+if (merged.state !== 'MERGED' || merged.baseRefName !== branch || merged.headRefOid !== initial.headRefOid || !merged.mergeCommit?.oid) {
   throw new Error(`Could not verify the merged commit: ${initial.url}`);
 }
 const commit = merged.mergeCommit.oid;
 console.log(`Merged ${commit}. Waiting for deployment.`);
 const deployment = await waitFor(`No deployment found for ${commit}: https://github.com/${repo}/actions`, () => {
-  const result = JSON.parse(run(['run', 'list', '--repo', repo, '--workflow', 'pages.yml', '--branch', 'main',
+  const result = JSON.parse(run(['run', 'list', '--repo', repo, '--workflow', 'pages.yml', '--branch', branch,
     '--event', 'push', '--commit', commit, '--limit', '1', '--json', 'databaseId,url']));
   return result[0];
 });

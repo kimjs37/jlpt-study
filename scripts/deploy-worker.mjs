@@ -8,7 +8,7 @@ import { httpsOrigin, verifyApi } from './verify-deploy.mjs';
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== '--dry-run')) throw new Error('Expected only --dry-run.');
 const dryRun = args.length === 1;
-const apiDir = fileURLToPath(new URL('../api/', import.meta.url));
+const backendDir = fileURLToPath(new URL('../BE/', import.meta.url));
 const env = process.env;
 function setting(name, pattern) {
   const value = env[name] ?? '';
@@ -21,11 +21,23 @@ const database = setting('D1_DATABASE_ID', /^(?!00000000-0000-0000-0000-00000000
 const databaseName = setting('D1_DATABASE_NAME', /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/);
 const worker = setting('WORKER_NAME', /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 const origin = httpsOrigin(env.PAGE_ORIGIN, 'PAGE_ORIGIN');
-const api = httpsOrigin(env.JLPT_PRODUCTION_API_URL, 'JLPT_PRODUCTION_API_URL');
+const target = env.JLPT_DEPLOY_TARGET ?? 'production';
+if (target !== 'production' && target !== 'development') throw new Error('Invalid JLPT_DEPLOY_TARGET.');
+const development = target === 'development';
+const apiSetting = development ? 'JLPT_PREVIEW_API_URL' : 'JLPT_PRODUCTION_API_URL';
+const api = httpsOrigin(env[apiSetting], apiSetting);
+if (development) {
+  const productionApi = httpsOrigin(env.JLPT_PROTECTED_API_URL, 'JLPT_PROTECTED_API_URL');
+  const productionDatabase = setting('JLPT_PROTECTED_D1_ID', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  const productionWorker = new URL(productionApi).hostname.split('.')[0];
+  if (api === productionApi || worker === productionWorker || database === productionDatabase) {
+    throw new Error('Development must use a Worker and D1 database separate from production.');
+  }
+}
 const token = env.CLOUDFLARE_API_TOKEN;
 if (!dryRun && !token?.trim()) throw new Error('Missing CLOUDFLARE_API_TOKEN.');
 
-const template = readFileSync(join(apiDir, 'wrangler.toml'), 'utf8');
+const template = readFileSync(join(backendDir, 'wrangler.toml'), 'utf8');
 function configure(key, value, source) {
   const field = new RegExp(`^${key} = "[^"]*"$`, 'gm');
   if ([...source.matchAll(field)].length !== 1) throw new Error(`Expected one ${key} in wrangler.toml.`);
@@ -34,13 +46,13 @@ function configure(key, value, source) {
 
 const configured = Object.entries({ name: worker, database_id: database, database_name: databaseName, PAGE_ORIGIN: origin })
   .reduce((config, [key, value]) => configure(key, value, config), template);
-const cfg = join(apiDir, `wrangler.deploy-${process.pid}.toml`);
+const cfg = join(backendDir, `wrangler.deploy-${process.pid}.toml`);
 const temp = mkdtempSync(join(tmpdir(), 'jlpt-deploy-'));
 
 function wrangler(commands, capture = false) {
   try {
-    return execFileSync(join(apiDir, 'node_modules/.bin/wrangler'), [...commands, '--config', cfg], {
-      cwd: apiDir,
+    return execFileSync(join(backendDir, 'node_modules/.bin/wrangler'), [...commands, '--config', cfg], {
+      cwd: backendDir,
       env: { ...env, CI: 'true', WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(temp, 'wrangler.log') },
       encoding: 'utf8',
       stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
@@ -94,21 +106,21 @@ try {
   const local = ['--local', '--persist-to', join(temp, 'd1')];
   wrangler(['d1', 'migrations', 'apply', 'DB', ...local]);
   const expected = schema(local);
-  if (!expected.has('account_study_progress')) throw new Error('Expected account schema was not generated.');
+  if (!expected.has('account_study_progress') || !expected.has('account_study_daily')) {
+    throw new Error('Expected account progress and daily study schema was not generated.');
+  }
+  if (!expected.has('suggestions') || !expected.has('suggestion_image_chunks')) {
+    throw new Error('Expected suggestion and attachment schema was not generated.');
+  }
   if (!dryRun) {
     const remote = await cloudflare(`d1/database/${database}`);
     if (remote.uuid !== database || remote.name !== databaseName) throw new Error('Configured D1 ID and name differ from the account resource.');
     const { subdomain } = await cloudflare('workers/subdomain');
     if (!subdomain || api !== `https://${worker}.${subdomain}.workers.dev`) {
-      throw new Error('Production API URL does not match the configured account and Worker name.');
+      throw new Error(`${apiSetting} does not match the configured account and Worker name.`);
     }
-    if (env.JLPT_VERIFY_PREVIEW === 'true') {
-      const preview = httpsOrigin(env.JLPT_PREVIEW_API_URL, 'JLPT_PREVIEW_API_URL');
-      const [name, ...domain] = new URL(preview).hostname.split('.');
-      if (domain.join('.') !== `${subdomain}.workers.dev` || name === worker || preview === api) {
-        throw new Error('Dev must use a separate workers.dev Worker in the configured account.');
-      }
-      if (await workerDatabase(name) === database) throw new Error('Dev and production share the same D1 database.');
+    if (development && await workerDatabase(worker) !== database) {
+      throw new Error('The existing development Worker is bound to a different D1 database.');
     }
     checkSchema(expected, schema(['--remote']), false);
     const { bookmark } = JSON.parse(wrangler(['d1', 'time-travel', 'info', 'DB', '--json'], true));

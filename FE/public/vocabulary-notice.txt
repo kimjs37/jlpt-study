@@ -1,0 +1,27 @@
+JLPT PASS 어휘공부 — 데이터 출처 및 라이선스
+
+JLPT PASS가 공개 자료를 바탕으로 편집한 자체 학습용 어휘 목록입니다.
+JLPT 주관 기관의 공식 어휘 목록과는 별개입니다.
+
+어휘의 표기, 읽기, 등급과 품사는 OpenJLPT에서 가져왔습니다.
+OpenJLPT 및 기여자 — https://github.com/evanclan/OpenJLPT
+사용 버전 — https://github.com/evanclan/OpenJLPT/tree/0d1d3410bec90bd4098a7c72de820543cb4f707c
+원출처 고지 — https://github.com/evanclan/OpenJLPT/blob/0d1d3410bec90bd4098a7c72de820543cb4f707c/NOTICE.md
+등급 분류 — Jonathan Waller의 JLPT 목록, https://www.tanos.co.uk/jlpt/
+품사와 표기·독음 검증 — Electronic Dictionary Research and Development Group의 JMdict,
+https://www.edrdg.org/jmdict/j_jmdict.html 및 https://www.edrdg.org/edrdg/licence.html
+
+한국어 뜻은 한국어 위키낱말사전 기여자의 뜻풀이와 OpenJLPT의 원뜻을 대조해 작성한 뜻을 사용합니다.
+한국어 위키낱말사전 — https://ko.wiktionary.org/
+추출 — Kaikki / Wiktextract, https://kaikki.org/kowiktionary/rawdata.html
+사용한 위키 덤프 날짜 — 2026-11-01
+추가 2,207개는 JLPT PASS의 한국어 어휘 보기 뜻풀이를 OpenJLPT 표기·읽기·원뜻과 대조해 선별하고 편집했습니다.
+각 어휘의 출처는 API 상세 응답과 배포용 SQL 시드의 meaning_source에서 확인할 수 있습니다.
+위키낱말사전 출처 URL의 문서 기록에서 해당 기여자를 확인할 수 있습니다.
+
+재배포용 어휘 데이터 — CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/deed.ko
+일본어 예문과 문장 번역은 포함하지 않았습니다.
+편집 범위는 어휘 선별, 품사 분류 정리, 일부 한국어 뜻풀이 편집과 번역, 묶음 배정입니다.
+다운로드 — https://github.com/KimJaeGeun/jlpt-study/blob/dev/BE/migrations/0007_seed_vocabulary.sql
+추가 어휘 다운로드 — https://github.com/KimJaeGeun/jlpt-study/blob/dev/BE/migrations/0008_vocabulary_ko_reviewed.sql

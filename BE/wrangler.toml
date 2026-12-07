@@ -1,0 +1,20 @@
+name = "jlpt-study-progress"
+main = "src/platform/cloudflare/worker.ts"
+compatibility_date = "2026-11-24"
+compatibility_flags = ["nodejs_compat"]
+
+# Resolve Nest's optional modules at bundle time without pulling them into the HTTP Worker.
+[alias]
+"@nestjs/microservices" = "./src/platform/cloudflare/unused-nest-feature.cjs"
+"@nestjs/microservices/microservices-module" = "./src/platform/cloudflare/unused-nest-feature.cjs"
+"@nestjs/websockets/socket-module" = "./src/platform/cloudflare/unused-nest-feature.cjs"
+"class-transformer" = "./src/platform/cloudflare/unused-nest-feature.cjs"
+"class-validator" = "./src/platform/cloudflare/unused-nest-feature.cjs"
+
+[vars]
+PAGE_ORIGIN = "https://YOUR_GITHUB_USERNAME.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jlpt-study-progress"
+database_id = "00000000-0000-0000-0000-000000000000"

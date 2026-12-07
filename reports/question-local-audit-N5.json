@@ -1,0 +1,15 @@
+{
+  "level": "N5",
+  "questions": 2000,
+  "confirmedIssues": [],
+  "dictionaryReviewCandidates": [],
+  "matchingAuthoredExamples": 795,
+  "fixedRubyChecks": 2581,
+  "pendingByStage": {
+    "answer": 1370,
+    "choices": 1374,
+    "instruction": 1375,
+    "reading": 1874,
+    "explanationReview": 1907
+  }
+}
