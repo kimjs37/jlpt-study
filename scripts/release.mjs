@@ -6,10 +6,10 @@ if (rest.length || !/^[1-9]\d*$/.test(number ?? '') || !['main', 'dev'].includes
   throw new Error('Usage: npm run release -- <pull-request-number> [main|dev]');
 }
 
-const repo = 'KimJaeGeun/jlpt-study';
+const repo = 'kimjs37/jlpt-study';
 const gh = process.env.GH_EXECUTABLE || 'gh';
 const checkName = 'Release checks';
-const site = 'https://kimjaegeun.github.io/jlpt-study/' + (branch === 'dev' ? 'dev/' : '');
+const site = 'https://kimjs37.github.io/jlpt-study/' + (branch === 'dev' ? 'dev/' : '');
 
 function call(args, stdio = 'pipe') {
   const result = spawnSync(gh, args, { encoding: 'utf8', stdio });

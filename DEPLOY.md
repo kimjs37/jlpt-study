@@ -1,6 +1,6 @@
 # JLPT PASS 배포
 
-운영 대상은 기존 GitHub 저장소 `KimJaeGeun/jlpt-study`의 `main`이다. GitHub Pages는 React 빌드를 `/jlpt-study/`에서, `dev` 브랜치가 있으면 개발 화면을 `/jlpt-study/dev/`에서 제공한다. Cloudflare Workers에서 NestJS를 실행하고 D1을 `DB`로 연결한다. [GitHub Pages 소스 설정](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+운영 대상은 GitHub 저장소 `kimjs37/jlpt-study`의 `main`이다. GitHub Pages는 React 빌드를 `/jlpt-study/`에서, `dev` 브랜치가 있으면 개발 화면을 `/jlpt-study/dev/`에서 제공한다. Cloudflare Workers에서 NestJS를 실행하고 D1을 `DB`로 연결한다. [GitHub Pages 소스 설정](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ## 최초 환경 설정
 
@@ -10,7 +10,7 @@
 
 | 변수 | 값 |
 | --- | --- |
-| `PAGE_ORIGIN` | `https://kimjaegeun.github.io` |
+| `PAGE_ORIGIN` | `https://kimjs37.github.io` |
 | `CLOUDFLARE_ACCOUNT_ID` | 대상 Cloudflare 계정 ID |
 | `D1_DATABASE_NAME` | 실제 운영 DB 이름. 예를 들어 `jlpt-study-progress` |
 | `D1_DATABASE_ID` | 해당 계정에서 확인한 운영 DB ID |
@@ -20,7 +20,7 @@
 
 4. 해당 Cloudflare 계정에 범위를 한정한 토큰을 발급한다. Workers Scripts 편집과 D1 편집 권한이 필요하다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `PUBLIC_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다.
 5. `development` 환경에 `DEV_CLOUDFLARE_ACCOUNT_ID`, `DEV_D1_DATABASE_NAME`, `DEV_D1_DATABASE_ID`, `DEV_WORKER_NAME`과 환경 Secret `CLOUDFLARE_API_TOKEN`을 등록한다. 번들 빌드 기반 `dev`는 개발 Worker의 `DB`가 지정한 개발 D1에 바인딩돼 있어야 한다. `JLPT_PREVIEW_API_URL`과 `PAGE_ORIGIN`은 저장소 Variables에서 읽는다. 운영·개발 Pages는 같은 Origin을 사용한다.
-6. 로컬에서는 `KimJaeGeun` 운영값을 `.env.kimjaegeun.production`에, 개발값을 `.env.dev`에 둔다. 개발 파일에 `JLPT_DEPLOY_TARGET=development`와 `JLPT_PREVIEW_API_URL`을 설정한다. `JLPT_PROTECTED_API_URL`과 `JLPT_PROTECTED_D1_ID`에는 운영값을 비교 기준으로 넣는다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다. `kimjs37`용 `.env`는 해당 저장소 배포에 사용한다.
+6. 로컬 운영 설정은 `kimjs37`용 `.env`를 사용한다. 개발 환경을 연결할 때는 운영과 별도 Worker 및 D1을 사용한다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다.
 
 ## 배포 실행과 확인
 
