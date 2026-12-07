@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { bank, loadQuestionBank } from '../frontend/study/bank.js';
-import { choiceMeaningInfo, plain } from '../frontend/study/meanings.js';
+import { bank, loadQuestionBank } from '../FE/data/question-bank/bank.js';
+import { choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 await loadQuestionBank();
 const totals = {}, unresolved = new Map();
 for (const [part, groups] of Object.entries(bank)) {

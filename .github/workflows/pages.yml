@@ -2,161 +2,166 @@ name: Deploy JLPT PASS
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
-  workflow_run:
-    workflows: [Validate dev Pages]
-    branches: [dev]
-    types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: jlpt-production-deployment
-  cancel-in-progress: false
-
-env:
-  PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
-  JLPT_PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
-  JLPT_PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
+  group: github-pages
+  queue: max
 
 jobs:
   build:
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     outputs:
-      sha: ${{ steps.revision.outputs.sha }}
+      main: ${{ steps.revisions.outputs.main }}
+      dev: ${{ steps.revisions.outputs.dev }}
+      bundled-dev: ${{ steps.revisions.outputs.bundled-dev }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/heads/main
+          fetch-depth: 0
           persist-credentials: false
-      - id: revision
-        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Validate production and build
-        env:
-          VITE_JLPT_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
-          RELEASE_SHA: ${{ steps.revision.outputs.sha }}
-        run: |
-          node --input-type=module <<'JS'
-          import { httpsOrigin } from './scripts/verify-deploy.mjs';
-          const owner = process.env.GITHUB_REPOSITORY_OWNER.toLowerCase();
-          if (httpsOrigin(process.env.PAGE_ORIGIN, 'PAGE_ORIGIN') !== `https://${owner}.github.io`) {
-            throw new Error('PAGE_ORIGIN must match the repository owner GitHub Pages origin.');
-          }
-          httpsOrigin(process.env.VITE_JLPT_API_URL, 'JLPT_PRODUCTION_API_URL');
-          JS
-          npm ci
-          npm ci --prefix api
-          npm run verify:release
-          test -s dist/question-bank-notice.txt
-          (cd dist && find assets -type f | LC_ALL=C sort > release-assets.txt)
-          printf '%s\n' "$RELEASE_SHA" > dist/release.txt
-      - uses: actions/upload-artifact@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          name: production-site
-          path: dist
-          if-no-files-found: error
+          bun-version: '1.3.6'
+      - name: Build and assemble Pages
+        id: revisions
+        env:
+          TARGET: ${{ github.ref_name }}
+          PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
+          MAIN_API: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          DEV_API: ${{ vars.JLPT_PREVIEW_API_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { httpsOrigin } from "./scripts/verify-deploy.mjs";
+            const { PAGE_ORIGIN, MAIN_API, DEV_API, GITHUB_REPOSITORY } = process.env;
+            const owner = GITHUB_REPOSITORY.split("/")[0].toLowerCase();
+            if (httpsOrigin(PAGE_ORIGIN, "PAGE_ORIGIN") !== `https://${owner}.github.io`) {
+              throw new Error("PAGE_ORIGIN does not match the GitHub Pages owner.");
+            }
+            const main = httpsOrigin(MAIN_API, "JLPT_PRODUCTION_API_URL");
+            if (DEV_API && main === httpsOrigin(DEV_API, "JLPT_PREVIEW_API_URL")) {
+              throw new Error("Production and development API URLs must differ.");
+            }
+          '
 
-  preview:
-    needs: build
-    runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.preview.outputs.sha }}
-      requires_api: ${{ steps.preview.outputs.requires_api }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.build.outputs.sha }}
-          path: production
-          persist-credentials: false
-      - id: branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api --include "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" 2>/dev/null | head -n 1 || true)
-          case "$status" in
-            *" 200 "*) printf 'exists=true\n' >> "$GITHUB_OUTPUT" ;;
-            *" 404 "*) printf 'exists=false\n' >> "$GITHUB_OUTPUT" ;;
-            *) printf 'Could not check the dev branch (%s).\n' "$status" >&2; exit 1 ;;
-          esac
-      - uses: actions/checkout@v6
-        if: steps.branch.outputs.exists == 'true'
-        with:
-          ref: refs/heads/dev
-          path: preview
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        if: steps.branch.outputs.exists == 'true'
-        with:
-          node-version: '24'
-      - name: Assemble dev Pages
-        if: steps.branch.outputs.exists == 'true'
-        id: preview
-        run: |
-          sha=$(git -C preview rev-parse HEAD)
-          mkdir -p preview-site
-          if [ -f preview/package-lock.json ]; then
-            node --input-type=module <<'JS'
-            import { httpsOrigin, verifyApi } from './production/scripts/verify-deploy.mjs';
-            const preview = httpsOrigin(process.env.JLPT_PREVIEW_API_URL, 'JLPT_PREVIEW_API_URL');
-            const production = httpsOrigin(process.env.JLPT_PRODUCTION_API_URL, 'JLPT_PRODUCTION_API_URL');
-            if (preview === production) throw new Error('Dev requires a separate Worker.');
-            await verifyApi(preview, httpsOrigin(process.env.PAGE_ORIGIN, 'PAGE_ORIGIN'));
-          JS
-            (cd preview && npm ci && VITE_JLPT_API_URL="$JLPT_PREVIEW_API_URL" npm run build)
-            test -s preview/dist/question-bank-notice.txt
-            (cd preview/dist && find assets -type f | LC_ALL=C sort > release-assets.txt)
-            cp -R preview/dist/. preview-site/
-            printf 'requires_api=true\n' >> "$GITHUB_OUTPUT"
-          else
-            cp preview/index.html preview-site/
-            for asset in bank-data.js question-bank-notice.txt; do
-              if [ -f "preview/$asset" ]; then cp "preview/$asset" preview-site/; fi
-            done
+          site="${PAGE_ORIGIN%/}/${GITHUB_REPOSITORY#*/}/"
+          target_sha=$(git rev-parse HEAD)
+          published_revision() {
+            local branch="$1" path="$2" status sha
+            status=$(curl --silent --show-error --max-time 15 --retry 2 --output "$RUNNER_TEMP/revision-$branch" \
+              --write-out '%{http_code}' "${site}${path}release.txt?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            if [ "$status" = 404 ]; then return; fi
+            if [ "$status" != 200 ]; then
+              echo "Could not read the published $branch revision (HTTP $status)." >&2
+              return 1
+            fi
+            sha=$(cat "$RUNNER_TEMP/revision-$branch")
+            if [[ ! "$sha" =~ ^[a-f0-9]{40}$ ]] || ! git merge-base --is-ancestor "$sha" "origin/$branch"; then
+              echo "The published $branch revision is not in the current branch history." >&2
+              return 1
+            fi
+            printf '%s\n' "$sha"
+          }
+
+          main=$(published_revision main '')
+          dev=''
+          if git show-ref --verify --quiet refs/remotes/origin/dev; then
+            dev=$(published_revision dev 'dev/')
           fi
-          printf '%s\n' "$sha" > preview-site/release.txt
-          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: steps.branch.outputs.exists == 'true'
+
+          if [ "$TARGET" = main ]; then
+            if [ -n "$main" ]; then git merge-base --is-ancestor "$main" "$target_sha"; fi
+            main="$target_sha"
+            if [ -z "$dev" ] && git cat-file -e origin/dev:index.html 2>/dev/null &&
+              ! git cat-file -e origin/dev:package-lock.json 2>/dev/null; then
+              dev=$(git rev-parse origin/dev)
+            fi
+          else
+            : "${main:?Deploy main once before publishing dev}"
+            if [ -n "$dev" ]; then git merge-base --is-ancestor "$dev" "$target_sha"; fi
+            dev="$target_sha"
+          fi
+
+          assemble() {
+            local branch="$1" sha="$2" destination="$3" api_url="$4" source="$PWD" asset
+            if [ "$branch" != "$TARGET" ]; then
+              source="$RUNNER_TEMP/jlpt-$branch"
+              git worktree add --detach "$source" "$sha"
+            fi
+            mkdir -p "$destination"
+            if [ -f "$source/package-lock.json" ]; then
+              : "${api_url:?Missing API URL for $branch}"
+              if [ "$branch" = "$TARGET" ]; then
+                (cd "$source" && npm ci && npm --prefix BE ci && PUBLIC_JLPT_API_URL="$api_url" VITE_JLPT_API_URL="$api_url" npm run verify:release)
+              else
+                (cd "$source" && npm ci && PUBLIC_JLPT_API_URL="$api_url" VITE_JLPT_API_URL="$api_url" npm run build)
+              fi
+              cp -R "$source/dist/." "$destination/"
+              (cd "$destination" && find assets -type f | LC_ALL=C sort > release-assets.txt)
+              if [ "$branch" = dev ]; then echo "bundled-dev=true" >> "$GITHUB_OUTPUT"; fi
+            else
+              cp "$source/index.html" "$destination/"
+              for asset in bank-data.js question-bank-notice.txt; do
+                if [ -f "$source/$asset" ]; then cp "$source/$asset" "$destination/"; fi
+              done
+            fi
+            printf '%s\n' "$sha" > "$destination/release.txt"
+            echo "$branch=$sha" >> "$GITHUB_OUTPUT"
+          }
+
+          assemble main "$main" _site "$MAIN_API"
+          if [ -n "$dev" ]; then assemble dev "$dev" _site/dev "$DEV_API"; fi
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
-          name: preview-site
-          path: preview-site
-          if-no-files-found: error
+          path: _site
 
   worker:
-    needs: [build, preview]
+    needs: build
+    if: github.ref == 'refs/heads/main' || needs.build.outputs.bundled-dev == 'true'
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - run: npm ci --prefix api
-      - name: Verify D1, migrate, deploy Worker and verify API
+      - run: npm --prefix BE ci
+      - name: Verify D1, apply migrations, deploy Worker and check API
         env:
+          JLPT_DEPLOY_TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
-          D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
-          WORKER_NAME: ${{ vars.WORKER_NAME }}
-          JLPT_VERIFY_PREVIEW: ${{ needs.preview.outputs.requires_api }}
-        run: npm --prefix api run deploy
+          CLOUDFLARE_ACCOUNT_ID: ${{ github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID || vars.DEV_CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_ID || vars.DEV_D1_DATABASE_ID }}
+          D1_DATABASE_NAME: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_NAME || vars.DEV_D1_DATABASE_NAME }}
+          WORKER_NAME: ${{ github.ref == 'refs/heads/main' && vars.WORKER_NAME || vars.DEV_WORKER_NAME }}
+          PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
+          JLPT_PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          JLPT_PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
+          JLPT_PROTECTED_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          JLPT_PROTECTED_D1_ID: ${{ vars.D1_DATABASE_ID }}
+        run: node scripts/deploy-worker.mjs
 
   pages:
-    needs: [build, preview, worker]
+    needs: [build, worker]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.worker.result == 'success' ||
+       (github.ref == 'refs/heads/dev' && needs.worker.result == 'skipped' && needs.build.outputs.bundled-dev != 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -166,38 +171,22 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          name: production-site
-          path: _site
-      - uses: actions/download-artifact@v4
-        if: needs.preview.outputs.sha != ''
-        with:
-          name: preview-site
-          path: _site/dev
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - uses: actions/deploy-pages@v4
-        id: deployment
-      - name: Verify published Pages and API
+      - name: Verify published URLs, assets and revisions
         env:
-          MAIN_SHA: ${{ needs.build.outputs.sha }}
-          DEV_SHA: ${{ needs.preview.outputs.sha }}
-          DEV_REQUIRES_API: ${{ needs.preview.outputs.requires_api }}
+          PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
+          MAIN_REVISION: ${{ needs.build.outputs.main }}
+          DEV_REVISION: ${{ needs.build.outputs.dev }}
+          BUNDLED_DEV: ${{ needs.build.outputs.bundled-dev }}
         run: |
-          node scripts/verify-deploy.mjs api "$JLPT_PRODUCTION_API_URL" "$PAGE_ORIGIN"
-          args=(pages "$PAGE_ORIGIN" "$MAIN_SHA")
-          if [ -n "$DEV_SHA" ]; then
-            args+=("$DEV_SHA")
-            if [ "$DEV_REQUIRES_API" = true ]; then args+=(--vite-preview); fi
-          fi
-          node scripts/verify-deploy.mjs "${args[@]}"
+          arguments=("$PAGE_ORIGIN" "$MAIN_REVISION")
+          if [ -n "$DEV_REVISION" ]; then arguments+=("$DEV_REVISION"); fi
+          if [ "$BUNDLED_DEV" = true ]; then arguments+=(--bundled-preview); fi
+          node scripts/verify-deploy.mjs pages "${arguments[@]}"

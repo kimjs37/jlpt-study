@@ -5,4 +5,4 @@ dist/
 !.env.example
 .dev.vars
 .dev.vars.*
-/api/wrangler.deploy-*.toml
+/BE/wrangler.deploy-*.toml

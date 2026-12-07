@@ -1,0 +1,49 @@
+{
+  "questions": 10000,
+  "candidates": 40045,
+  "rubyTags": 84673,
+  "byGroup": {
+    "N5:vocab": 1000,
+    "N4:vocab": 1000,
+    "N3:vocab": 1000,
+    "N2:vocab": 1000,
+    "N1:vocab": 1000,
+    "N5:grammar": 500,
+    "N4:grammar": 500,
+    "N3:grammar": 500,
+    "N2:grammar": 500,
+    "N1:grammar": 500,
+    "N5:reading": 500,
+    "N4:reading": 500,
+    "N3:reading": 500,
+    "N2:reading": 500,
+    "N1:reading": 500
+  },
+  "flags": {},
+  "answerJudgments": 2634,
+  "candidateJudgments": 10553,
+  "instructionJudgments": 2634,
+  "readingJudgments": 127,
+  "readingDirectQuote": 2194,
+  "readingMultipleQuotes": 206,
+  "dictionaryChoiceEvidence": 0,
+  "dictionaryRubyMatches": 0,
+  "dictionaryRubyDifferences": 0,
+  "grammarSourceMatches": 2486,
+  "vocabularyGlossReadingsMatched": 2107,
+  "snapshotSha256": "21bd4ffc763d3a35fb7ef9ce1e8b15d19d05070cfbe4bcba00df89071133bc6d",
+  "references": {
+    "jlpt": "https://www.jlpt.jp/e/samples/forlearners.html",
+    "jmdict": "https://www.edrdg.org/jmdict/j_jmdict.html",
+    "grammar": "https://www.kyozai.jpf.go.jp/kyozai/grammar/text/kanalist/ja/render.do"
+  },
+  "pendingByStage": {
+    "answer": 7366,
+    "choices": 7366,
+    "instruction": 7366,
+    "reading": 9873,
+    "explanationReview": 9907
+  },
+  "issues": 11,
+  "nextAnswerReview": "N5:grammar:124"
+}

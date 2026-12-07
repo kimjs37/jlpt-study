@@ -26,28 +26,35 @@ function request(url, options = {}) {
 
 export async function verifyApi(api, origin) {
   await retry(async () => {
-    const url = api + '/api/progress';
-    const preflight = await request(url, {
-      method: 'OPTIONS',
-      headers: { Origin: origin, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization,content-type' },
-    });
-    if (preflight.status !== 204 || preflight.headers.get('access-control-allow-origin') !== origin ||
-        !/\bPUT\b/.test(preflight.headers.get('access-control-allow-methods') ?? '') ||
-        !/\bauthorization\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '') ||
-        !/\bcontent-type\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '')) {
-      throw new Error('Worker CORS preflight failed.');
-    }
-    const unauthorized = await request(url, { headers: { Origin: origin } });
-    if (unauthorized.status !== 401 || unauthorized.headers.get('access-control-allow-origin') !== origin ||
-        typeof (await unauthorized.json()).error !== 'string') {
-      throw new Error('Worker did not return the expected unauthenticated API response.');
-    }
-    const blocked = await request(url, { headers: { Origin: 'https://jlpt-invalid.example' } });
-    if (blocked.status !== 403 || blocked.headers.has('access-control-allow-origin')) {
-      throw new Error('Worker did not block a disallowed Origin.');
-    }
+    await verifyAuthenticatedRoute(api + '/api/progress', origin, 'PUT');
+    await verifyAuthenticatedRoute(api + '/api/progress/daily', origin, 'GET');
+    await verifyAuthenticatedRoute(api + '/api/suggestions', origin, 'DELETE', api + '/api/suggestions/00000000-0000-0000-0000-000000000000');
+    await verifyAuthenticatedRoute(api + '/api/vocabulary/summary', origin, 'GET');
   });
   console.log('Worker HTTP and CORS checks passed.');
+}
+
+async function verifyAuthenticatedRoute(url, origin, method, preflightUrl = url) {
+  const preflight = await request(preflightUrl, {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': 'authorization,content-type' },
+  });
+  const methods = (preflight.headers.get('access-control-allow-methods') ?? '').split(',').map(value => value.trim());
+  if (preflight.status !== 204 || preflight.headers.get('access-control-allow-origin') !== origin ||
+      !methods.includes(method) ||
+      !/\bauthorization\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '') ||
+      !/\bcontent-type\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '')) {
+    throw new Error(`Worker CORS preflight failed for ${preflightUrl}.`);
+  }
+  const unauthorized = await request(url, { headers: { Origin: origin } });
+  if (unauthorized.status !== 401 || unauthorized.headers.get('access-control-allow-origin') !== origin ||
+      typeof (await unauthorized.json()).error !== 'string') {
+    throw new Error(`Worker did not return the expected unauthenticated response for ${url}.`);
+  }
+  const blocked = await request(url, { headers: { Origin: 'https://jlpt-invalid.example' } });
+  if (blocked.status !== 403 || blocked.headers.has('access-control-allow-origin')) {
+    throw new Error(`Worker did not block a disallowed Origin for ${url}.`);
+  }
 }
 
 async function verifyPage(base, revision, requireNotice) {
@@ -83,16 +90,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === 'api' && args.length === 2) {
     await verifyApi(httpsOrigin(args[0], 'API URL'), httpsOrigin(args[1], 'PAGE_ORIGIN'));
   } else if (command === 'pages') {
-    const vitePreview = args.at(-1) === '--vite-preview';
-    if (vitePreview) args.pop();
+    const bundledPreview = ['--bundled-preview', '--vite-preview'].includes(args.at(-1));
+    if (bundledPreview) args.pop();
     const [origin, main, dev] = args;
-    if (![2, 3].includes(args.length) || (vitePreview && !dev) || !args.slice(1).every(sha => /^[0-9a-f]{40}$/.test(sha))) {
+    if (![2, 3].includes(args.length) || (bundledPreview && !dev) || !args.slice(1).every(sha => /^[0-9a-f]{40}$/.test(sha))) {
       throw new Error('Expected the production commit SHA and optionally the dev commit SHA.');
     }
     const base = httpsOrigin(origin, 'PAGE_ORIGIN') + '/jlpt-study/';
     await verifyPage(base, main, true);
-    if (dev) await verifyPage(base + 'dev/', dev, vitePreview);
+    if (dev) await verifyPage(base + 'dev/', dev, bundledPreview);
   } else {
-    throw new Error('Usage: verify-deploy.mjs api <api-origin> <page-origin> | pages <page-origin> <main-sha> [dev-sha [--vite-preview]]');
+    throw new Error('Usage: verify-deploy.mjs api <api-origin> <page-origin> | pages <page-origin> <main-sha> [dev-sha [--bundled-preview]]');
   }
 }
