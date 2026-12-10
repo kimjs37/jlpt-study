@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,13 +80,18 @@ async function workerDatabase(name) {
   return id;
 }
 
-function schema(location) {
+function query(location, sql) {
   const result = JSON.parse(wrangler([
     'd1', 'execute', 'DB', ...location, '--json', '--command',
-    "SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name <> 'd1_migrations'",
+    sql,
   ], true));
   if (result.length !== 1 || !result[0].success || !Array.isArray(result[0].results)) throw new Error('Unable to read the D1 schema.');
-  return new Map(result[0].results.map(({ type, name, sql }) => [name, {
+  return result[0].results;
+}
+
+function schema(location) {
+  const rows = query(location, "SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name <> 'd1_migrations'");
+  return new Map(rows.map(({ type, name, sql }) => [name, {
     type, sql: sql.toLowerCase().replace(/\bif\s+not\s+exists\b/g, '').replace(/[\s"`]/g, '').replace(/;$/, ''),
   }]));
 }
@@ -98,6 +103,28 @@ function checkSchema(expected, actual, requireAll) {
       throw new Error(`D1 schema mismatch for ${name}; review the database before continuing.`);
     }
   }
+}
+
+// Rebuild exactly the migration prefix recorded by D1 before comparing schemas.
+function checkBeforeMigration(location, expected) {
+  const actual = schema(location);
+  const hasHistory = query(location, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'").length;
+  const applied = hasHistory ? query(location, 'SELECT name FROM d1_migrations ORDER BY id').map(row => row.name) : [];
+  const directory = join(backendDir, 'migrations');
+  const files = readdirSync(directory).filter(name => name.endsWith('.sql')).sort();
+  if (applied.some((name, index) => name !== files[index])) throw new Error('Unexpected D1 migration history.');
+  if (files.length === applied.length) {
+    checkSchema(expected, actual, true);
+    return;
+  }
+  const baseline = ['--local', '--persist-to', join(temp, 'baseline')];
+  for (const name of applied) {
+    wrangler(['d1', 'execute', 'DB', ...baseline, '--file', join(directory, name)], true);
+  }
+  const prior = schema(baseline);
+  checkSchema(prior, actual, true);
+  // Also check any existing objects introduced by pending migrations.
+  checkSchema(new Map([...expected].filter(([name]) => !prior.has(name))), actual, false);
 }
 
 try {
@@ -122,7 +149,7 @@ try {
     if (development && await workerDatabase(worker) !== database) {
       throw new Error('The existing development Worker is bound to a different D1 database.');
     }
-    checkSchema(expected, schema(['--remote']), false);
+    checkBeforeMigration(['--remote'], expected);
     const { bookmark } = JSON.parse(wrangler(['d1', 'time-travel', 'info', 'DB', '--json'], true));
     if (!bookmark) throw new Error('D1 Time Travel did not return a recovery bookmark.');
     console.log(`D1 recovery bookmark before migrations: ${bookmark}`);

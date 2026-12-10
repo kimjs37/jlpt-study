@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/bank.js';
+import { bank, loadQuestionBank, originalBank, questionsById } from '../FE/data/question-bank/bank.js';
 import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
 import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 import { questionPrompt } from '../FE/domain/study/question-prompt.js';
@@ -129,7 +129,7 @@ const answer = (p, wrong = false) => {
 };
 test('10,000 original questions and 15 independent level/part permutations',()=>{
   let p=restoreProfile(null); let total=0;
-  for(const [part,groups] of Object.entries(bank)) for(const [level,qs] of Object.entries(groups)) {
+  for(const [part,groups] of Object.entries(originalBank)) for(const [level,qs] of Object.entries(groups)) {
     total+=qs.length; assert.equal(qs.length,part==='vocab'?1000:500);
     p=changePosition(p,part,level); const b=batchInfo(p).batch;
     assert.equal(new Set(b.sequence).size,qs.length); assert.equal(b.done,0);
@@ -199,9 +199,10 @@ test('grammar answer fragments use the completed sentence for that question only
   assert.match(choiceMeaning(question, question.c), /시간이 없으니까 택시로 갑시다/);
   assert.ok(question.a.every((_, index) => index === question.c || !choiceMeaning(question, index)?.includes('택시로 갑시다')));
 });
-test('every stored candidate has a Korean explanation', () => {
+test('every written study candidate has a Korean explanation', () => {
   let candidates = 0;
   for (const question of questionsById.values()) {
+    if (question.type === 'listening') continue;
     for (const index of question.a.keys()) {
       const meaning = choiceMeaningInfo(question, index);
       const candidate = `${question.id} choice ${index + 1}`;
@@ -263,9 +264,9 @@ test('overview keeps regular progress and active mistakes separate by level and 
   profile = answer(changePosition(profile, 'vocab', 'N2'), true);
   profile = answer(changePosition(profile, 'exam', 'N1'));
   const [n4, n2, n1] = ['N4', 'N2', 'N1'].map(level => studyOverview(profile).find(row => row.level === level));
-  assert.deepEqual([n4.completed, n4.total, n4.mistakes], [1, 2000, 1]);
+  assert.deepEqual([n4.completed, n4.total, n4.mistakes], [1, 2150, 1]);
   assert.deepEqual(n4.categories.map(item => [item.part, item.completed, item.mistakes]), [
-    ['vocab', 0, 0], ['grammar', 1, 1], ['reading', 0, 0],
+    ['vocab', 0, 0], ['grammar', 1, 1], ['reading', 0, 0], ['listening', 0, 0],
   ]);
   assert.deepEqual([n2.completed, n2.mistakes], [1, 1]);
   assert.deepEqual([n1.completed, n1.mistakes], [0, 0]);

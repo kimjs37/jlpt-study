@@ -1,7 +1,7 @@
 import { isStudyBitMap } from "../../../../shared/study-bitsets.mjs";
 
 const levels = ["N5", "N4", "N3", "N2", "N1"];
-const tabs = ["vocab", "grammar", "reading", "wrong"];
+const tabs = ["vocab", "grammar", "reading", "listening", "wrong"];
 const modes = ["all", "new", "wrong"];
 const activities = ["answer", "position", "import", "reset"] as const;
 
@@ -15,7 +15,7 @@ const count = (value: unknown, max = 1_000_000_000): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
 
 const validQuestionIds = (ids: unknown) => Array.isArray(ids) && ids.length <= 2000 &&
-  ids.every(id => typeof id === "string" && /^N[1-5]:(vocab|grammar|reading):\d{1,4}$/.test(id));
+  ids.every(id => typeof id === "string" && /^N[1-5]:(vocab|grammar|reading|listening):\d{1,4}$/.test(id));
 
 export interface StudyState extends Record<string, unknown> {
   solved: number;
@@ -58,12 +58,16 @@ function validBatches(value: unknown): boolean {
   if (value === undefined) return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = Object.entries(value);
-  return entries.length <= 15 && entries.every(([key, raw]) => {
-    if (!/^N[1-5]:(vocab|grammar|reading)$/.test(key) || !raw || typeof raw !== "object") return false;
+  return entries.length <= 20 && entries.every(([key, raw]) => {
+    if (!/^N[1-5]:(vocab|grammar|reading|listening)$/.test(key) || !raw || typeof raw !== "object") return false;
     const { sequence, cycle, set, done } = raw as Record<string, unknown>;
-    const total = key.endsWith(":vocab") ? 1000 : 500;
-    return Array.isArray(sequence) && sequence.length === total && new Set(sequence).size === total && sequence.every(i => count(i, total - 1)) &&
-      count(cycle) && cycle >= 1 && count(set, total / 100 - 1) && count(done, 100);
+    if (!Array.isArray(sequence)) return false;
+    const total = sequence.length;
+    const validLength = key.endsWith(":listening") ? total > 0 && total <= 500 :
+      total === (key.endsWith(":vocab") ? 1000 : 500);
+    return validLength && new Set(sequence).size === total && sequence.every(i => count(i, total - 1)) &&
+      count(cycle) && cycle >= 1 && count(set, Math.ceil(total / 100) - 1) &&
+      count(done, Math.min(100, total - set * 100));
   });
 }
 

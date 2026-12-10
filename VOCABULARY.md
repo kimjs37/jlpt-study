@@ -54,10 +54,12 @@ python3 scripts/vocabulary_data.py audit --strict
 
 요청 경로의 공통 접두사는 `/api/vocabulary`다. 모든 요청에 기존 Bearer 세션과 환경의 허용 Origin이 필요하다. 목록 조회는 `level`이 필수이고 `group`, `pos`, `q`, `filter`, `page`를 선택적으로 받는다.
 
+목록과 카드에서 `filter=due`는 한국 시간으로 오늘까지 복습할 단어를 조회한다. 학습 결과의 `progress.nextReviewDay`는 다음 복습 날짜다. 복습 필요는 다음 날, 연속 암기 완료는 3일·7일·14일 뒤로 정하고 이후에는 14일 간격을 유지한다. 기존 학습 기록은 마지막 학습 날짜와 상태로 첫 일정을 정한다.
+
 | 메서드 및 경로 | 역할 |
 | --- | --- |
 | `GET /` | 등급·묶음·품사·학습 상태별 페이지 조회 및 표기·읽기·뜻 검색 |
-| `GET /cards` | 같은 조회 조건에서 무작위 암기 카드 최대 100개 |
+| `GET /cards` | 같은 조회 조건에서 암기 카드 최대 100개. 오늘 복습은 예정일순, 나머지는 무작위 |
 | `GET /summary` | 계정별 통계, 등급·묶음 집계, 표시 설정 |
 | `GET /entries/:id` | 어휘 상세, 출처, 내 어휘 상태 |
 | `GET /entries/:id/history` | 해당 어휘의 내 학습 이력, 선택적 `page` |

@@ -3,15 +3,96 @@ name: Validate release PR
 on:
   pull_request:
     branches: [main, dev]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: Release checks
+  pr-format:
+    name: PR 형식 검사
+    permissions: {}
     runs-on: ubuntu-latest
     steps:
+      - name: 제목과 본문 검사
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          with Path(os.environ["GITHUB_EVENT_PATH"]).open(encoding="utf-8") as event_file:
+              pr = json.load(event_file)["pull_request"]
+
+          title = pr["title"]
+          body = pr.get("body") or ""
+          errors = []
+          allowed_types = {"FEAT", "FIX", "REFACTOR", "PERF", "DESIGN", "DOCS", "TEST", "SECURITY", "BUILD", "CI", "CHORE", "HOTFIX", "REVERT"}
+          allowed_scopes = {"FE", "BE", "API", "DB", "INFRA", "AUTH", "COMMON", "CONFIG", "BATCH", "DOCS", "ALL"}
+          required = ["변경 요약", "주요 변경 사항", "검증 결과", "영향 및 배포"]
+          optional = "참고"
+
+          match = re.fullmatch(r"\[([A-Z]+)\]\[([A-Z]+)\] (\S(?:[^\r\n]*\S)?)", title)
+          if not match:
+              errors.append("제목을 [TYPE][SCOPE] 변경 사항 요약 형식으로 작성하세요.")
+          else:
+              change_type, scope, _ = match.groups()
+              if change_type not in allowed_types:
+                  errors.append("허용 목록의 TYPE을 사용하세요.")
+              if scope not in allowed_scopes:
+                  errors.append("허용 목록의 SCOPE를 사용하세요.")
+          if len(title) > 80:
+              errors.append("제목은 80자 이내로 작성하세요.")
+
+          if re.search(r"<!--\s*작성 안내", body):
+              errors.append("본문에서 템플릿 작성 안내 주석을 제거하세요.")
+          body = re.sub(r"<!--[\s\S]*?(?:-->|\Z)", "", body)
+          heading_pattern = r"^##[ \t]+(.+?)[ \t]*\r?$"
+          parts = re.split(heading_pattern, body, flags=re.MULTILINE)
+          headings = parts[1::2]
+          standard_headings = [heading for heading in headings if heading in required or heading == optional]
+          if standard_headings not in (required, [*required, optional]):
+              errors.append("필수 항목 4개를 템플릿 순서대로 작성하고 참고는 필요할 때 마지막에 추가하세요.")
+
+          def has_content(content):
+              for raw_line in content.splitlines():
+                  line = raw_line.strip()
+                  if not line or line.startswith("#") or re.fullmatch(r"[\s|:\-]+", line):
+                      continue
+                  if line.startswith("|"):
+                      cells = [cell.strip() for cell in line.strip("|").split("|")]
+                      if any(cells) and cells != ["검사", "실행 명령 또는 증빙", "결과"]:
+                          return True
+                      continue
+                  entry = re.sub(r"^(?:[-*+]|\d+[.)])(?:\s+|$)", "", line)
+                  entry = re.sub(r"^\[[ xX]\]\s*", "", entry).strip()
+                  if entry:
+                      return True
+              return False
+
+          for heading, content in zip(headings, parts[2::2]):
+              if (heading in required or heading == optional) and not has_content(content):
+                  errors.append(f"'{heading}' 내용을 작성하세요.")
+
+          if errors:
+              for error in errors:
+                  print(f"::error::{error}")
+              raise SystemExit(1)
+          print("PR 제목과 본문 형식 검사 통과")
+          PY
+
+  check:
+    name: Release checks
+    needs: pr-format
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: PR 형식 검사 결과 확인
+        if: ${{ needs.pr-format.result != 'success' }}
+        run: |
+          echo '::error::PR 형식 검사를 통과해야 릴리스 검사를 실행할 수 있습니다.'
+          exit 1
       - uses: actions/checkout@v6
         with:
           persist-credentials: false

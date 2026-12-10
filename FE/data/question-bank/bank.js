@@ -1,3 +1,4 @@
+import { listeningEntries } from "./listening.js";
 import { readingChoices } from "../../mappings/reading-choices.js";
 
 const db={
@@ -83,19 +84,24 @@ N1:[
 ]
 };
 const levels = ["N5", "N4", "N3", "N2", "N1"];
-const bank = { vocab: db, grammar, reading };
+const originalBank = { vocab: db, grammar, reading };
+const bank = { ...originalBank, listening: Object.fromEntries(levels.map(level => [level, []])) };
 const parts = Object.keys(bank);
-const labels = { vocab: "어휘", grammar: "문법", reading: "독해", wrong: "오답 노트", exam: "시험 비율 연습" };
+const labels = { vocab: "어휘", grammar: "문법", reading: "독해", listening: "청해", wrong: "오답 노트", exam: "시험 비율 연습" };
 const quotas = { N1: [25, 20, 26], N2: [32, 22, 21], N3: [35, 23, 16], N4: [35, 25, 10], N5: [35, 26, 6] };
 const questionsById = new Map();
 const introductory = ["N5", "N4", "N3"];
 let loading;
 
 export function loadQuestionBank() {
-  return loading ??= import("./bank-data.js").then(({ supplementalBank }) => {
+  return loading ??= Promise.all([import("./bank-data.js"), import("./listening-data.js"), import("./listening-feedback.js")]).then(([
+    { supplementalBank }, { listeningData, sourceRevision }, { listeningFeedback },
+  ]) => {
     for (const [type, groups] of Object.entries(bank)) {
       for (const [level, original] of Object.entries(groups)) {
-        groups[level] = [...original, ...supplementalBank[type][level]].map((entry, index) => {
+        const entries = type === "listening" ? listeningEntries(listeningData[level], sourceRevision, listeningFeedback) :
+          [...original, ...supplementalBank[type][level]];
+        groups[level] = entries.map((entry, index) => {
           const question = { ...entry, type, level, index, id: [level, type, index].join(":"),
             a: entry.opts || entry.a, c: entry.opts ? entry.opts.indexOf(entry.r) : entry.c };
           question.readingTest = Boolean(entry.opts || entry.readingTest);
@@ -112,4 +118,4 @@ export function loadQuestionBank() {
   });
 }
 
-export { bank, introductory, labels, levels, parts, questionsById, quotas };
+export { bank, introductory, labels, levels, originalBank, parts, questionsById, quotas };

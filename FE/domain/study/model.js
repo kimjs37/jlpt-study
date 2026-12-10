@@ -1,4 +1,5 @@
-import { bank, levels, parts, questionsById, quotas } from "../../data/question-bank/bank.js";
+import { listeningQuotas } from "../../data/question-bank/listening.js";
+import { bank, levels, originalBank, parts, questionsById, quotas } from "../../data/question-bank/bank.js";
 import { isStudyBitMap, isStudyBitset } from "../../../shared/study-bitsets.mjs";
 
 const studyDateFormat = new Intl.DateTimeFormat("en-CA", {
@@ -134,8 +135,59 @@ const BATCH_SIZE = 100;
 function batchInfo({ batches, view, level }) {
   const batch = batches?.[level + ":" + view];
   const total = bank[view]?.[level]?.length || 0;
-  return { batch, sets: Math.ceil(total / BATCH_SIZE) };
+  const size = Math.min(BATCH_SIZE, total - (batch?.set ?? 0) * BATCH_SIZE);
+  return { batch, size, sets: Math.ceil(total / BATCH_SIZE) };
 }
+// Source items sharing a recording are consecutive and retain their original order.
+function listeningGroups(questions) {
+  return questions.flatMap((question, index) => question.listening.position === 0
+    ? [questions.slice(index, index + question.listening.groupSize)] : []);
+}
+
+function batchSequence(questions, listening) {
+  if (!listening) return shuffled(questions.map(question => question.index));
+
+  const groups = shuffled(listeningGroups(questions));
+  const indices = [];
+  for (let i = 0; i < groups.length; i++) {
+    const room = BATCH_SIZE - indices.length % BATCH_SIZE;
+    if (groups[i].length > room) {
+      // The bank has enough standalone questions to fill a boundary without splitting a recording.
+      const next = groups.findIndex((group, index) => index > i && group.length <= room);
+      if (next >= 0) {
+        [groups[i], groups[next]] = [groups[next], groups[i]];
+      } else {
+        const previous = indices.findLastIndex(index => questions[index].listening.groupSize === 1);
+        const [standalone] = indices.splice(previous, 1);
+        groups.splice(i + 1, 0, [questions[standalone]]);
+      }
+    }
+    indices.push(...groups[i].map(question => question.index));
+  }
+  return indices;
+}
+
+function drawListening(profile) {
+  const level = profile.level;
+  const key = level + ":listening";
+  const groups = listeningGroups(bank.listening[level]);
+  const bits = readBits(profile.rounds, key);
+  return Object.entries(listeningQuotas[level]).flatMap(([kind, quota]) => {
+    const matching = shuffled(groups.filter(([first]) => first.listening.kind === kind));
+    const fresh = matching.filter(group => group.every(question => !hasBit(bits, question.index)));
+    const used = matching.filter(group => !fresh.includes(group));
+    const picked = [];
+    for (const group of [...fresh, ...used]) {
+      if (picked.length === quota) break;
+      if (picked.length + group.length <= quota) picked.push(...group);
+    }
+    if (picked.some(question => hasBit(bits, question.index))) {
+      profile.rounds = matching.flat().reduce((rounds, question) => mark(rounds, question, false), profile.rounds);
+    }
+    return picked;
+  });
+}
+
 function validBatch(batch, total) {
   return batch && Array.isArray(batch.sequence) && batch.sequence.length === total &&
     new Set(batch.sequence).size === total && batch.sequence.every(i => Number.isInteger(i) && i >= 0 && i < total) &&
@@ -146,7 +198,7 @@ function prepareBatch(profile, advance = false) {
   const key = profile.level + ":" + profile.view;
   const questions = bank[profile.view][profile.level];
   let batch = profile.batches?.[key];
-  const fresh = cycle => ({ sequence: shuffled(questions.map(q => q.index)), cycle, set: 0, done: 0 });
+  const fresh = cycle => ({ sequence: batchSequence(questions, profile.view === "listening"), cycle, set: 0, done: 0 });
   if (!validBatch(batch, questions.length)) batch = fresh(1);
   const length = Math.min(BATCH_SIZE, questions.length - batch.set * BATCH_SIZE);
   if (advance && batch.done === length) {
@@ -155,15 +207,35 @@ function prepareBatch(profile, advance = false) {
   profile.batches = { ...profile.batches, [key]: batch };
   return batch;
 }
-function setBatchQuestion(profile, advance = false) {
-  const batch = prepareBatch(profile, advance);
-  const index = batch.sequence[batch.set * BATCH_SIZE + Math.min(batch.done, BATCH_SIZE - 1)];
+function drawRemainingListening(batch, questions, size) {
+  const start = batch.set * BATCH_SIZE + batch.done;
+  const end = batch.set * BATCH_SIZE + size;
+  if (questions[batch.sequence[start]].listening.position > 0) return batch;
+
+  const groups = listeningGroups(batch.sequence.slice(start, end).map(index => questions[index]));
+  if (groups.length < 2) return batch;
+
+  const [picked] = groups.splice(Math.floor(Math.random() * groups.length), 1);
+  const remaining = [picked, ...groups].flatMap(items => items.map(question => question.index));
+  return { ...batch, sequence: [...batch.sequence.slice(0, start), ...remaining, ...batch.sequence.slice(end)] };
+}
+
+function setBatchQuestion(profile, advance = false, randomize = false) {
+  let batch = prepareBatch(profile, advance);
+  const { size } = batchInfo(profile);
+  if (randomize) {
+    batch = drawRemainingListening(batch, bank.listening[profile.level], size);
+    profile.batches = { ...profile.batches, [profile.level + ":listening"]: batch };
+  }
+  const index = batch.sequence[batch.set * BATCH_SIZE + Math.min(batch.done, size - 1)];
   setQuestion(profile, bank[profile.view][profile.level][index]);
 }
 
 function choiceOrder(question, requiredChoice = -1) {
   if (!question) return [];
-  const distractors = shuffled(question.a.map((_, index) => index).filter(index => index !== question.c));
+  const indices = question.a.map((_, index) => index);
+  if (question.listening) return indices;
+  const distractors = shuffled(indices.filter(index => index !== question.c));
   if (requiredChoice !== -1 && requiredChoice !== question.c) {
     return shuffled([question.c, requiredChoice, ...distractors.filter(index => index !== requiredChoice).slice(0, 2)]);
   }
@@ -187,8 +259,9 @@ function questionForProfile(question, profile) {
 }
 
 function startExam(profile) {
-  profile.exam = { questions: parts.flatMap((part, index) =>
-    drawUnsolved(profile, part, quotas[profile.level][index]).map(question => question.id)),
+  const written = Object.keys(originalBank).flatMap((part, index) =>
+    drawUnsolved(profile, part, quotas[profile.level][index]));
+  profile.exam = { questions: [...written, ...drawListening(profile)].map(question => question.id),
     position: 0, correct: 0 };
   setQuestion(profile, questionsById.get(profile.exam.questions[0]), 0);
 }
@@ -212,7 +285,7 @@ function restoreProfile(saved) {
   if (parts.includes(profile.view)) {
     const old = profile.batches[profile.level + ":" + profile.view];
     const batch = prepareBatch(profile);
-    const expected = batch.done < BATCH_SIZE ? batch.sequence[batch.set * BATCH_SIZE + batch.done] : undefined;
+    const expected = batch.done < batchInfo(profile).size ? batch.sequence[batch.set * BATCH_SIZE + batch.done] : undefined;
     const last = batch.sequence[batch.set * BATCH_SIZE + batch.done - 1];
     const current = questionsById.get(profile.questionId);
     if (old !== batch || !current || current.type !== profile.view || current.level !== profile.level ||
@@ -235,8 +308,11 @@ function restoreProfile(saved) {
       }
       profile.readingChoicesVersion = 1;
     }
-    const validOrder = Array.isArray(profile.order) && profile.order.length === 4 &&
-      new Set(profile.order).size === 4 && profile.order.includes(question.c) &&
+    const choiceCount = Math.min(4, question.a.length);
+    const validOrder = Array.isArray(profile.order) && profile.order.length === choiceCount &&
+      new Set(profile.order).size === choiceCount && profile.order.includes(question.c) &&
+      (!question.listening || profile.checked ||
+        profile.order.every((index, position) => index === position)) &&
       profile.order.every(index => Number.isInteger(index) && index >= 0 && index < question.a.length);
     if (profile.selected >= question.a.length) profile.selected = -1;
     if (!validOrder) profile.order = choiceOrder(question, profile.checked ? profile.selected : -1);
@@ -298,7 +374,7 @@ function changePosition(state, view = state.view, level = state.level, action = 
     const available = pool.length > 1 ? pool.filter(question => question.id !== previous?.id) : pool;
     setQuestion(next, shuffled(available)[0], 0);
   } else {
-    setBatchQuestion(next, true);
+    setBatchQuestion(next, true, view === "listening" && level !== state.level);
   }
   return next;
 }
@@ -309,15 +385,17 @@ function submitAnswer(state, question) {
   const isCorrect = current.selected === question.c;
   const streak = current.lastStudyDay === current.day ? current.streak :
     (current.lastStudyDay === previousDay(current.day) ? current.streak + 1 : 1);
+  const answerKey = question.listening ? "listeningAnswers" : "writtenAnswers";
   const exam = current.view === "exam" ? {
     ...current.exam,
     correct: current.exam.correct + Number(isCorrect),
+    [answerKey]: { ...current.exam[answerKey], [question.id]: { selected: current.selected, order: current.order } },
   } : current.exam;
   let batches = current.batches;
   if (parts.includes(current.view)) {
     const key = current.level + ":" + current.view;
     const batch = batches[key];
-    if (batch && batch.done < BATCH_SIZE && batch.sequence[batch.set * BATCH_SIZE + batch.done] === question.index && question.level === current.level && question.type === current.view) {
+    if (batch && batch.done < batchInfo(current).size && batch.sequence[batch.set * BATCH_SIZE + batch.done] === question.index && question.level === current.level && question.type === current.view) {
       batches = { ...batches, [key]: { ...batch, done: batch.done + 1 } };
     }
   }

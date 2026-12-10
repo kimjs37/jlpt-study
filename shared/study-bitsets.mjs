@@ -1,4 +1,4 @@
-const groupPattern = /^N[1-5]:(vocab|grammar|reading)$/;
+const groupPattern = /^N[1-5]:(vocab|grammar|reading|listening)$/;
 
 /** @param {string} key @param {unknown} value */
 export function isStudyBitset(key, value) {

@@ -191,3 +191,27 @@ a.tab:hover { border-color: var(--blue); }
   .vocabulary-entry { flex-direction: column; }
   .vocabulary-actions label, .vocabulary-actions select { max-width: 100%; }
 }
+
+.listening-prompt { margin-bottom: 16px; }
+.listening-kind { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
+.listening-kind span { color: var(--muted); font-size: .9rem; }
+.listening-player { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.listening-player audio[controls] { width: min(100%, 28rem); }
+.listening-player select { margin-inline-start: .35rem; }
+.listening-question { font-weight: 700; }
+.listening-figure { margin: .75rem 0; width: min(100%, 24rem); }
+.listening-figure a { display: block; position: relative; }
+.listening-figure img { display: block; width: 100%; height: auto; }
+.listening-arrow { position: absolute; transform: translate(-50%, -90%); color: #19253a; text-shadow: 0 0 4px white; font-size: clamp(1rem, 5vw, 2.5rem); font-weight: 900; pointer-events: none; }
+.choices-images { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choices-images .choice { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
+.choices-images .choice img { width: calc(100% - 2rem); max-height: 170px; object-fit: contain; }
+.choices-spoken { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); }
+.listening-feedback details { margin-block: .6rem; }
+.listening-feedback small { display: block; }
+.listening-feedback li + li { margin-top: .4rem; }
+.exam-complete { padding-block: 1rem; }
+.exam-results { text-align: start; color: var(--ink); }
+.exam-results section { margin-block: 1rem; }
+.exam-results details { margin-block: .5rem; }
+.exam-results summary { cursor: pointer; }

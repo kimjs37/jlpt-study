@@ -73,7 +73,7 @@ export function App() {
       </fieldset>}
     </header>
     <section className="hero">
-      <div><h1>오늘도 한 단계 합격에 가까워지기</h1><p>N5부터 N1까지, 어휘 · 문법 · 독해를 체계적으로 학습하세요.</p></div>
+      <div><h1>오늘도 한 단계 합격에 가까워지기</h1><p>N5부터 N1까지, 어휘 · 문법 · 독해 · 청해를 체계적으로 학습하세요.</p></div>
     </section>
     <Panel className="profile">
       {session ? <div className="account-bar"><strong>{session.username}님</strong><Button variant="secondary" disabled={busy} onClick={logout}>로그아웃</Button></div> : !restoring && <AccountForm

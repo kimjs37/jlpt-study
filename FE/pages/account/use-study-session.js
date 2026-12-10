@@ -99,7 +99,7 @@ export function useStudySession() {
       }
       updateSession({ ...current, revision: record.revision, profile,
         dailyRevision: activity === "position" ? current.dailyRevision : record.revision });
-      setStatus({ message: activity === "position" ? `학습 등급을 ${profile.level}로 변경했어요.` :
+      setStatus({ message: activity === "position" && profile.level !== current.profile.level ? `학습 등급을 ${profile.level}로 변경했어요.` :
         `${username}님의 학습 기록이 저장됐어요.` });
     }, "저장에 실패했어요. 같은 동작을 다시 시도해 주세요.");
   }
@@ -136,7 +136,9 @@ export function useStudySession() {
   function selectPosition(view, level, action) {
     const current = activeSession.current;
     if (!current || pending.current) return;
-    updateSession({ ...current, profile: changePosition(current.profile, view, level, action) });
+    const next = changePosition(current.profile, view, level, action);
+    if (next.view === "exam" && !next.questionId) return save(next, "position");
+    updateSession({ ...current, profile: next });
   }
 
   function selectLevel(level) {
