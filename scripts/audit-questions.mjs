@@ -149,6 +149,7 @@ const summary = { questions: 0, candidates: 0, rubyTags: 0, byGroup: {}, flags: 
 const hash = createHash('sha256');
 
 for (const q of questionsById.values()) {
+  if (q.type === "listening") continue;
   const serializedQuestion = JSON.stringify(q);
   hash.update(serializedQuestion + '\n');
   const checkpoint = savedReviews.get(q.id);

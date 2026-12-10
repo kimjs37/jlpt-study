@@ -1,6 +1,6 @@
 export const levels = ["N5", "N4", "N3", "N2", "N1"];
 export const studyModes = ["list", "word", "reading", "meaning"];
-const filters = ["all", "unlearned", "learning", "mastered", "bookmarked", "review", "unmastered"];
+const filters = ["all", "unlearned", "learning", "mastered", "bookmarked", "review", "due", "unmastered"];
 export const idPattern = /^[a-z0-9-]{1,64}$/;
 const eventIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 

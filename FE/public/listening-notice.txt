@@ -1,0 +1,10 @@
+청해 콘텐츠 — JPNotes (Ralphbupt / jpnotes.dev)
+원본: https://github.com/Ralphbupt/japanese-grammar/tree/72a87f570d6c47958238a7769be4d6b5dcf2fb33
+콘텐츠 라이선스: Creative Commons Attribution-NonCommercial 4.0 International
+https://creativecommons.org/licenses/by-nc/4.0/
+저작권 및 라이선스 원문: https://github.com/Ralphbupt/japanese-grammar/blob/72a87f570d6c47958238a7769be4d6b5dcf2fb33/LICENSE
+
+JLPT PASS는 비상업적 학습용으로 연습 문항의 데이터 구조를 변환하고 화면 안내를 한국어로 작성했습니다.
+일본어 스크립트, 영어 번역과 해설, 음원과 삽화는 JPNotes 자료입니다.
+
+정답 근거는 JPNotes의 일본어 원문에서 발췌했습니다. 한국어 풀이는 해당 문항과 원본 해설을 바탕으로 JLPT PASS가 작성했습니다.

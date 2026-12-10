@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { bank, loadQuestionBank } from '../FE/data/question-bank/bank.js';
+import { originalBank, loadQuestionBank } from '../FE/data/question-bank/bank.js';
 import { choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 await loadQuestionBank();
 const totals = {}, unresolved = new Map();
-for (const [part, groups] of Object.entries(bank)) {
+for (const [part, groups] of Object.entries(originalBank)) {
   const stats = totals[part] = { questions: 0, choices: 0, ko: 0, partial: 0, original: 0, missing: 0 };
   for (const [level, questions] of Object.entries(groups)) for (const q of questions) {
     stats.questions++;

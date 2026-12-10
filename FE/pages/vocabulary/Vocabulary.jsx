@@ -5,7 +5,7 @@ import { displayLabels, modes, VocabularyCard } from "./VocabularyCard.jsx";
 
 const filters = {
   all: "모든 어휘", unlearned: "미학습", learning: "학습 중", mastered: "암기 완료",
-  bookmarked: "즐겨찾기", review: "복습 대상", unmastered: "미암기",
+  bookmarked: "즐겨찾기", review: "복습 대상", due: "오늘 복습할 단어", unmastered: "미암기",
 };
 const parts = {
   noun: "명사", verb: "동사", adjective: "형용사", adverb: "부사", expression: "표현",
@@ -40,7 +40,8 @@ function Entry({ item, preferences, busy, onFlag, onStudy }) {
       {preferences.word && <strong className="vocabulary-word" lang="ja">{item.word}</strong>}
       {preferences.reading && <span lang="ja">{item.reading}</span>}
       {preferences.meaning && <span>{item.meanings.join(" · ")}</span>}
-      <small className="muted">{item.parts.map(part => parts[part] ?? part).join(" · ")} | {filters[item.progress.status]}</small>
+      <small className="muted">{item.parts.map(part => parts[part] ?? part).join(" · ")} | {filters[item.progress.status]}
+        {item.progress.nextReviewDay && <> · 복습 예정 <time>{item.progress.nextReviewDay}</time></>}</small>
     </div>
     <div className="vocabulary-actions">
       <Button variant="secondary" aria-pressed={item.progress.bookmarked} disabled={busy}
@@ -157,9 +158,13 @@ export default function Vocabulary({ requests, level, disabled, onBusyChange }) 
       const next = await requests.request(`/entries/${item.id}/study`,
         jsonOptions("POST", { eventId, mode: studyMode, result }));
       pendingEvents.current.delete(key);
-      updateCard(next, true);
+      if (filter === "due" && session) {
+        const remaining = session.items.filter(card => card.id !== item.id);
+        setSession(remaining.length ? { ...session, items: remaining, revealed: false,
+          index: Math.min(session.index, remaining.length - 1) } : null);
+      } else updateCard(next, true);
       refreshProgress();
-      if (session && session.index === session.items.length - 1) setNotice("마지막 카드의 학습 기록을 저장했어요.");
+      setNotice(`${item.word} · 다음 복습 ${next.progress.nextReviewDay}`);
     });
   }
 

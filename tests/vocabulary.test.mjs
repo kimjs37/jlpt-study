@@ -93,5 +93,37 @@ test("vocabulary migration preserves existing data and study retries count only 
   assert.equal(accountB.learning_status, "learning");
   assert.equal(accountB.is_bookmarked, 0);
   assert.equal(accountB.is_review_required, 1);
+  db.exec(readFileSync(new URL("0009_vocabulary_review_schedule.sql", directory), "utf8"));
+  assert.equal(progress.get("a", id).next_review_day, "2026-12-05");
+  assert.equal(progress.get("b", id).next_review_day, "2026-12-03");
+  for (const [user, prior] of [["a", accountA], ["b", accountB]]) {
+    const updated = progress.get(user, id);
+    for (const [field, value] of Object.entries(prior)) assert.equal(updated[field], value);
+  }
   assert.deepEqual(existing.map(query => query.all()), baseline);
+});
+
+test("review dates use Korean study days, grow on recall and reset on difficulty", context => {
+  const db = database(context);
+  db.exec("INSERT INTO users (id, username, password_hash, password_salt) VALUES ('a','user-a','h','s'), ('b','user-b','h','s')");
+  const { id } = db.prepare("SELECT id FROM vocabulary LIMIT 1").get();
+  const insert = db.prepare(`INSERT INTO user_vocabulary_study_logs
+    (user_id,id,vocabulary_id,study_mode,learning_result,studied_at)
+    VALUES (?,?,?,'word',?,?) ON CONFLICT(user_id,id) DO NOTHING`);
+  const query = db.prepare("SELECT next_review_day, review_step FROM user_vocabulary WHERE vocabulary_id = ? AND user_id = ?");
+  const events = [
+    ["learning", "2026-12-01 14:59:59", "2026-12-02", 0],
+    ["mastered", "2026-12-01 15:00:00", "2026-12-05", 1],
+    ["mastered", "2026-12-05 00:00:00", "2026-12-12", 2],
+    ["mastered", "2026-12-12 00:00:00", "2026-12-26", 3],
+    ["mastered", "2026-12-26 00:00:00", "2027-01-09", 3],
+    ["learning", "2027-01-09 00:00:00", "2027-01-10", 0],
+  ];
+  for (const [index, [result, time, day, step]] of events.entries()) {
+    for (let retry = 0; retry < 2; retry++) insert.run("a", String(index), id, result, time);
+    assert.deepEqual({ ...query.get(id, "a") }, { next_review_day: day, review_step: step });
+  }
+  insert.run("b", "0", id, "mastered", "2026-12-01 00:00:00");
+  assert.equal(query.get(id, "b").next_review_day, "2026-12-04");
+  assert.equal(query.get(id, "a").next_review_day, "2027-01-10");
 });

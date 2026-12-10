@@ -24,7 +24,7 @@
 
 ## 배포 실행과 확인
 
-사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 지정한 브랜치 대상 PR을 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호> main` 또는 `npm run release -- <PR 번호> dev`를 실행하면 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 해당 환경 배포 완료까지 확인한다. 환경 인자를 생략하면 `main`을 사용한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
+사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 지정한 브랜치 대상 PR을 [v0.2 제목·본문 규격](STANDARDS.md#템플릿-기반-pr-생성)에 따라 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호> main` 또는 `npm run release -- <PR 번호> dev`를 실행하면 PR 형식 검사를 포함한 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 해당 환경 배포 완료까지 확인한다. 환경 인자를 생략하면 `main`을 사용한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
 
 대상 환경을 지정해 작업을 요청하면 합의한 범위에서 검사·병합·배포를 이어서 진행한다. `main`과 `dev`에 반영된 각각의 커밋은 같은 **Deploy JLPT PASS** 워크플로를 실행한다. 수동 재배포는 **Actions → Deploy JLPT PASS → Run workflow**에서 해당 브랜치를 선택한다.
 
@@ -33,7 +33,7 @@
 1. 잠금 파일로 의존성을 설치하고 단위 테스트, 전체 한국어 해설 엄격 감사, React·NestJS 빌드를 실행한다.
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
 3. 공개 환경값에서 임시 Wrangler 설정을 만들고 Worker 번들과 로컬 D1 마이그레이션을 검증한다.
-4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. 원격 D1의 적용 이력이 저장소 마이그레이션의 순차적인 앞부분과 일치하는지 확인하고, 해당 버전의 로컬 스키마와 대조한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 5. Worker를 배포한 뒤 `DB` 바인딩과 학습 기록·건의게시판·어휘공부 API의 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
 6. 대상 Worker 응답과 두 Pages 경로의 정적 파일·문제은행 출처·게시 커밋을 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
 
@@ -46,6 +46,13 @@
 `0005_study_daily.sql`은 계정별 날짜 집계를 추가하고, 기존 학습 상태에 남아 있는 날짜와 풀이 수를 이관한다. 날짜별 정답을 확인할 수 없는 기존 기록은 미기록으로 표시한다. 채점과 날짜별 집계는 같은 revision을 확인하는 D1 트랜잭션에서 저장하며, 학습현황은 `GET /api/progress/daily`에서 30일씩 조회한다. 풀이 기록 초기화에는 해당 계정의 날짜별 기록도 포함된다.
 
 `0006_vocabulary.sql`은 어휘 마스터와 계정별 기록 테이블을 추가한다. `0007_seed_vocabulary.sql`은 초기 어휘를, `0008_vocabulary_ko_reviewed.sql`은 한국어 뜻을 대조한 추가 어휘를 등록한다. `npm run dev`에서 로컬 시드를 적용한다. 어휘공부 배포 전에 `python3 scripts/vocabulary_data.py audit --strict`로 목표 수량을 확인한다. 현재 등록 및 검증 현황은 [어휘공부 문서](VOCABULARY.md)에 기록했다. 운영 D1 적용과 배포는 별도 승인 후 기존 배포 절차를 따른다. 배포 후 대상 Pages 경로의 `#vocabulary`와 `vocabulary-notice.txt`, 대상 Worker의 `/api/vocabulary/summary`, 테스트 계정 두 개의 어휘 학습 기록을 확인한다.
+
+### dev 배포 후 브랜치 정리
+
+1. 대상 PR이 `dev`에 병합됐고 검사·개발 배포·Pages 게시 SHA 검증을 통과했는지 확인한다. 배포 검증이 실패하거나 진행 중이면 작업 브랜치를 유지한다.
+2. 작업 트리가 깨끗한지 확인하고 로컬 `dev`를 체크아웃한다. 최신 `origin/dev`를 가져와 fast-forward로 반영하고 PR 병합 커밋의 포함 여부를 확인한다.
+3. 해당 PR의 `feature/` 브랜치만 정리한다. 로컬·원격 브랜치 끝이 각각 병합된 PR의 마지막 작업 커밋과 일치하는지 확인하고, 원격은 그 커밋을 조건으로 삭제한다. 스쿼시 병합에서는 병합 커밋과 작업 커밋이 달라질 수 있으므로 이 확인 뒤 로컬 브랜치를 삭제한다. 추가 커밋이 있거나 브랜치가 보호돼 있으면 보존하고 사유를 기록한다.
+4. 현재 브랜치가 `dev`인지와 해당 작업 브랜치의 로컬·원격 삭제 결과를 확인한다.
 
 ## 로컬 검증
 

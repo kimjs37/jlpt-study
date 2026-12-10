@@ -8,13 +8,13 @@ const baseFrom = `FROM vocabulary v
   LEFT JOIN user_vocabulary u ON u.vocabulary_id = v.id AND u.user_id = ?`;
 const fields = `v.id, v.level, v.word, v.reading, v.meaning_ko, v.part_of_speech, v.group_no,
   COALESCE(u.learning_status, 'unlearned') AS learning_status, COALESCE(u.study_count, 0) AS study_count,
-  u.is_bookmarked, u.is_review_required, u.first_studied_at, u.last_studied_at, u.mastered_at`;
+  u.is_bookmarked, u.is_review_required, u.first_studied_at, u.last_studied_at, u.mastered_at, u.next_review_day`;
 
 type VocabularyRow = {
   id: string; level: string; word: string; reading: string; meaning_ko: string; part_of_speech: string;
   group_no: number; learning_status: string; study_count: number; is_bookmarked: number | null;
   is_review_required: number | null; first_studied_at: string | null; last_studied_at: string | null;
-  mastered_at: string | null;
+  next_review_day: string | null; mastered_at: string | null;
 };
 type GroupRow = { level: string; group: number; total: number; studied: number; mastered: number; review: number };
 type Preferences = { word: number; reading: number; meaning: number };
@@ -25,7 +25,7 @@ function toVocabulary(row: VocabularyRow) {
     parts: JSON.parse(row.part_of_speech) as string[], group: row.group_no,
     progress: { status: row.learning_status, studyCount: row.study_count, bookmarked: Boolean(row.is_bookmarked),
       review: Boolean(row.is_review_required), firstStudiedAt: row.first_studied_at, lastStudiedAt: row.last_studied_at,
-      masteredAt: row.mastered_at },
+      nextReviewDay: row.next_review_day, masteredAt: row.mastered_at },
   };
 }
 
@@ -59,6 +59,7 @@ export class VocabularyService {
       unlearned: "(u.learning_status IS NULL OR u.learning_status = 'unlearned')",
       learning: "u.learning_status = 'learning'",
       mastered: "u.learning_status = 'mastered'",
+      due: "u.next_review_day <= date('now', '+9 hours')",
       bookmarked: "u.is_bookmarked = 1",
       review: "u.is_review_required = 1",
       unmastered: "(u.learning_status IS NULL OR u.learning_status <> 'mastered')",
@@ -67,7 +68,7 @@ export class VocabularyService {
     if (statusFilter) conditions.push(statusFilter);
 
     const from = `${baseFrom} WHERE ${conditions.join(" AND ")}`;
-    const order = cards ? "random()" : "v.group_no, v.id";
+    const order = query.filter === "due" ? "u.next_review_day, v.id" : cards ? "random()" : "v.group_no, v.id";
     const limit = cards ? cardLimit : pageSize;
     const offset = cards ? 0 : (query.page - 1) * pageSize;
     const [entries, count] = await Promise.all([
